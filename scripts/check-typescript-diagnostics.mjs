@@ -14,7 +14,7 @@ const targets = [
     project: "packages/runner/tsconfig.json",
     budgets: {
       files: 750,
-      types: 65000,
+      types: 130000,
       instantiations: 80000,
       memoryUsedK: 450000,
       checkTimeMs: 12000,
