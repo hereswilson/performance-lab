@@ -111,7 +111,7 @@ export const agentCapabilityCommandRegistry = [
     argv: ["performance-lab", "agent", "plan-whole-app-campaign", "<whole-app-campaign-json>"],
     mode: "read-only",
     description:
-      "Discover package-script and explicit agent-command workflow lanes for a whole-app profiling sweep, generate explicit run-target templates and an optimization campaign request, and keep execution, providers, repairs, telemetry export, and autonomous repair off.",
+      "Discover package-script and explicit agent-command workflow lanes for a whole-app profiling sweep, include a coverage ledger of selected and skipped surfaces, generate explicit run-target templates and an optimization campaign request, and keep execution, providers, repairs, telemetry export, and autonomous repair off.",
   },
   {
     name: "agent prepare-campaign-repair",

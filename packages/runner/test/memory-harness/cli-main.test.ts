@@ -2390,6 +2390,7 @@ describe("memory harness CLI main", () => {
         JSON.stringify({
           name: "fixture-target",
           scripts: {
+            dev: "vite dev",
             test: "bun test",
             "test:agent-mode": "bun test packages/runner/test/agent-mode*.test.ts",
             verify: "bun run verify:full",
@@ -2444,6 +2445,19 @@ describe("memory harness CLI main", () => {
         "package-test-agent-mode",
         "package-verify",
       ])
+      const ledger = plan.coverage_ledger
+      const discoveredDev = ledger.discovered_surfaces.find((surface: any) => surface.id === "package-script:dev")
+      const selectedTest = ledger.selected_workloads.find((workload: any) => workload.surface_id === "package-script:test")
+      const skippedDev = ledger.skipped_surfaces.find((surface: any) => surface.surface_id === "package-script:dev")
+      const runtimeCoverage = ledger.blind_spots.find((spot: any) => spot.id === "runtime-source-coverage")
+      expect(ledger.schema_version).toBe(1)
+      expect(ledger.status).toBe("plan-only")
+      expect(discoveredDev.command).toBe("bun run dev")
+      expect(selectedTest.workflow_id).toBe("package-test")
+      expect(skippedDev.reason).toBe("package script name is not mapped to a profiling lane yet")
+      expect(runtimeCoverage.follow_up).toBe(
+        "run selected workloads, then compare loaded files, routes, spans, and source coverage where available",
+      )
       expect(plan.campaign_request.scopes[0]).toMatchObject({
         id: "whole-app",
         allowed_paths: ["."],

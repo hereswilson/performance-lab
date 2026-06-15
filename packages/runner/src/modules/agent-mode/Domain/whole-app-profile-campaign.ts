@@ -114,6 +114,7 @@ export function planWholeAppProfileCampaign(value: unknown): unknown {
       telemetry_default: "off",
     },
     workflow_matrix: workflows,
+    coverage_ledger: coverageLedgerForWorkflows(request, workflows),
     campaign_request: campaignRequestForWorkflows(request, application, workflows),
     target_configs: targetConfigs,
     deferred_workflows: deferredWorkflows,
@@ -269,6 +270,94 @@ function createWorkflow(input: {
   }
 }
 
+function coverageLedgerForWorkflows(
+  request: ParsedWholeAppProfileCampaignRequest,
+  workflows: WholeAppWorkflow[],
+): Record<string, unknown> {
+  const discoveredSurfaces: any[] = []
+  const packageManager = request.package_manager ?? "bun"
+  for (const script of Object.keys(request.package_json?.scripts ?? {}).sort()) {
+    discoveredSurfaces.push({
+      id: packageScriptSurfaceId(script),
+      kind: "package-script",
+      source: "package.json",
+      name: script,
+      command: `${packageManager} run ${script}`,
+    })
+  }
+  for (const command of request.agent_commands ?? []) {
+    discoveredSurfaces.push({
+      id: agentCommandSurfaceId(command.name),
+      kind: "agent-command",
+      source: "request.agent_commands",
+      name: command.name,
+      command: normalizeAgentArgv(command.argv, request).join(" "),
+    })
+  }
+  const workflowSurfaceIds = workflowSurfaceIdMap(request)
+  const selectedSurfaceIds = new Set<string>()
+  const selectedWorkloads: any[] = []
+  for (const workflow of workflows) {
+    const surfaceId = workflowSurfaceIds.get(workflow.id) ?? workflow.id
+    selectedSurfaceIds.add(surfaceId)
+    selectedWorkloads.push({
+      surface_id: surfaceId,
+      workflow_id: workflow.id,
+      coverage: "planned-measurement",
+      runnable_without_prior_artifacts: workflow.runnable_without_prior_artifacts,
+    })
+  }
+  const skippedSurfaces: any[] = []
+  for (const surface of discoveredSurfaces) {
+    if (selectedSurfaceIds.has(surface.id)) continue
+    skippedSurfaces.push({
+      surface_id: surface.id,
+      reason:
+        surface.kind === "package-script"
+          ? "package script name is not mapped to a profiling lane yet"
+          : "agent command is not mapped to a profiling lane",
+      follow_up:
+        surface.kind === "package-script"
+          ? "declare a target config or add a workload adapter for this script"
+          : "add the agent command to the whole-app workflow classifier",
+    })
+  }
+
+  return {
+    schema_version: 1,
+    status: "plan-only",
+    discovered_surfaces: discoveredSurfaces,
+    selected_workloads: selectedWorkloads,
+    skipped_surfaces: skippedSurfaces,
+    blind_spots: [
+      {
+        id: "runtime-source-coverage",
+        status: "not-measured",
+        reason: "plan-whole-app-campaign does not execute the target or collect runtime source coverage",
+        follow_up: "run selected workloads, then compare loaded files, routes, spans, and source coverage where available",
+      },
+    ],
+  }
+}
+
+function workflowSurfaceIdMap(request: ParsedWholeAppProfileCampaignRequest): Map<string, string> {
+  const ids = new Map<string, string>()
+  for (const script of Object.keys(request.package_json?.scripts ?? {})) {
+    if (packageScriptKind(script)) ids.set(`package-${slug(script)}`, packageScriptSurfaceId(script))
+  }
+  for (const command of request.agent_commands ?? []) {
+    const surfaceId = agentCommandSurfaceId(command.name)
+    if (coldStartAgentCommands.has(command.name)) {
+      ids.set(`agent-${agentCommandSlug(command.name)}-cold-start`, surfaceId)
+    } else if (protocolAgentCommands.has(command.name)) {
+      ids.set(`agent-${agentCommandSlug(command.name)}-protocol`, surfaceId)
+    } else if (artifactReadAgentCommands.has(command.name)) {
+      ids.set(`agent-${agentCommandSlug(command.name)}-artifact-read`, surfaceId)
+    }
+  }
+  return ids
+}
+
 function campaignRequestForWorkflows(
   request: ParsedWholeAppProfileCampaignRequest,
   application: WholeAppApplication,
@@ -375,6 +464,14 @@ function artifactReadReason(commandName: string) {
 
 function agentCommandSlug(name: string) {
   return slug(name.replace(/^agent\s+/, ""))
+}
+
+function packageScriptSurfaceId(script: string) {
+  return `package-script:${script}`
+}
+
+function agentCommandSurfaceId(name: string) {
+  return `agent-command:${name}`
 }
 
 function slug(value: string) {

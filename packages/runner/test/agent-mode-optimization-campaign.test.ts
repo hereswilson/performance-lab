@@ -677,6 +677,7 @@ describe("agent optimization campaign planning", () => {
       },
       package_json: {
         scripts: {
+          dev: "bun run --watch src/index.ts",
           test: "bun test packages/*/test",
           "test:agent-mode": "bun test packages/runner/test/agent-mode*.test.ts",
           "test:cli": "bun test packages/runner/test/memory-harness/cli-main.test.ts",
@@ -687,6 +688,14 @@ describe("agent optimization campaign planning", () => {
     }) as any
 
     const workflowIds = plan.workflow_matrix.map((workflow: any) => workflow.id)
+    const ledger = plan.coverage_ledger
+    const selectedSurfaceIds = ledger.selected_workloads.map((workload: any) => workload.surface_id)
+    const discoveredSurface = (id: string) => ledger.discovered_surfaces.find((surface: any) => surface.id === id)
+    const selectedWorkload = (surfaceId: string) =>
+      ledger.selected_workloads.find((workload: any) => workload.surface_id === surfaceId)
+    const skippedSurface = (surfaceId: string) =>
+      ledger.skipped_surfaces.find((surface: any) => surface.surface_id === surfaceId)
+    const blindSpot = (id: string) => ledger.blind_spots.find((spot: any) => spot.id === id)
 
     expect(workflowIds).toEqual(
       expect.arrayContaining([
@@ -706,6 +715,28 @@ describe("agent optimization campaign planning", () => {
         "package-verify",
       ]),
     )
+    expect(selectedSurfaceIds.includes("package-script:test")).toBe(true)
+    expect(selectedSurfaceIds.includes("package-script:test:agent-mode")).toBe(true)
+    expect(selectedSurfaceIds.includes("package-script:verify")).toBe(true)
+    expect(ledger.schema_version).toBe(1)
+    expect(ledger.status).toBe("plan-only")
+    expect(discoveredSurface("package-script:dev")).toEqual({
+      id: "package-script:dev",
+      kind: "package-script",
+      source: "package.json",
+      name: "dev",
+      command: "bun run dev",
+    })
+    expect(discoveredSurface("agent-command:agent readiness").kind).toBe("agent-command")
+    expect(discoveredSurface("agent-command:agent readiness").source).toBe("request.agent_commands")
+    expect(selectedWorkload("package-script:verify")).toMatchObject({
+      workflow_id: "package-verify",
+      coverage: "planned-measurement",
+    })
+    expect(skippedSurface("package-script:dev").reason).toBe(
+      "package script name is not mapped to a profiling lane yet",
+    )
+    expect(blindSpot("runtime-source-coverage").status).toBe("not-measured")
 
     expect(plan).toMatchObject({
       schema_version: 1,
