@@ -865,6 +865,7 @@ describe("performance lab runner contracts", () => {
       "evidence.jsonl",
       "assessments.json",
       "diagnosis.json",
+      "coverage-ledger.json",
       "agent-tasks.jsonl",
       "agent-attempts.jsonl",
       "agent-patch-rejections.jsonl",

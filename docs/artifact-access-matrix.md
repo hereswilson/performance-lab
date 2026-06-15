@@ -19,6 +19,7 @@ approves the destination.
 | `evidence.jsonl` | review-before-sharing | Structured evidence records derived from findings; may include local paths and labels. |
 | `assessments.json` | review-before-sharing | Optional assessment plan and results for correctness, resources, security, reliability, observability, supply chain, startup, compatibility, accessibility, and agent safety. |
 | `diagnosis.json` | review-before-sharing | Shared advisory diagnosis read model for normal and agent mode; may include finding IDs, evidence refs, heuristic IDs, and playbook IDs. |
+| `coverage-ledger.json` | review-before-sharing | Optional whole-app coverage ledger with planned workloads, completed workloads, skipped surfaces, blind spots, and next probe context. |
 | `agent-tasks.jsonl` | review-before-sharing | Bounded repair task records; target runs derive allowed paths and required tests from TargetAppConfig.improvement_scope and may include local paths plus verification commands. |
 | `agent-attempts.jsonl` | review-before-sharing | Agent repair attempt outcomes; may include changed-file paths and verification details. |
 | `agent-patch-rejections.jsonl` | review-before-sharing | Patch rejection and rollback audit trail for non-accepted agent attempts; may include local paths, changed files, and rollback instructions. |

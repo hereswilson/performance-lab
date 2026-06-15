@@ -212,7 +212,7 @@
         "<output-dir>"
       ],
       "mode": "read-only",
-      "description": "Return a concrete bounded external-agent workflow plan from the selected finding, task policy, characterization gate, provider gate, refs-first Code Mode handoff packet with agent compatibility profiles, safe local tool script, and draft attempt request templates without enabling autonomous repair."
+      "description": "Return a concrete bounded external-agent workflow plan from the selected finding or a coverage-ledger follow-up probe, including task policy, characterization gate, provider gate, refs-first Code Mode handoff packet with agent compatibility profiles, safe local tool script, and draft attempt request templates without enabling autonomous repair."
     },
     {
       "name": "agent improve-target",
@@ -655,6 +655,14 @@
       "sensitivity": "medium",
       "share_policy": "review-before-sharing",
       "description": "Shared advisory diagnosis read model for normal and agent mode; may include finding IDs, evidence refs, heuristic IDs, and playbook IDs."
+    },
+    {
+      "name": "coverage-ledger.json",
+      "kind": "json",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional whole-app coverage ledger with planned workloads, completed workloads, skipped surfaces, blind spots, and next probe context."
     },
     {
       "name": "agent-tasks.jsonl",

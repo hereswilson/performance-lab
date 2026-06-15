@@ -2043,6 +2043,139 @@ describe("memory harness CLI main", () => {
     }
   })
 
+  test("plans the next whole-app coverage probe for a clean run with an incomplete ledger", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-plan-next-coverage-"))
+    const outputDir = join(root, "run")
+    const lines: string[] = []
+    const orientLines: string[] = []
+
+    try {
+      await writeAgentToolGatewayFixture(outputDir)
+      const summary = JSON.parse(await readFile(join(outputDir, "summary.json"), "utf8"))
+      const manifest = JSON.parse(await readFile(join(outputDir, "manifest.json"), "utf8"))
+      await writeFile(
+        join(outputDir, "summary.json"),
+        JSON.stringify({
+          ...summary,
+          findings: [],
+          evidence_records: 0,
+          agent_tasks: 0,
+          agent_attempts: { total: 0, accepted: 0, rejected: 0, inconclusive: 0 },
+          model_evaluations: 0,
+          baseline_comparison: undefined,
+        }),
+      )
+      await writeFile(
+        join(outputDir, "manifest.json"),
+        JSON.stringify({
+          ...manifest,
+          config: {
+            ...manifest.config,
+            target: { id: "fixture-target-package-test" },
+          },
+        }),
+      )
+      await writeFile(join(outputDir, "evidence.jsonl"), "")
+      await writeFile(join(outputDir, "agent-tasks.jsonl"), "")
+      await writeFile(join(outputDir, "agent-attempts.jsonl"), "")
+      await writeFile(join(outputDir, "model-evaluations.jsonl"), "")
+      await writeFile(
+        join(outputDir, "coverage-ledger.json"),
+        JSON.stringify({
+          schema_version: 1,
+          status: "plan-only",
+          selected_workloads: [
+            {
+              surface_id: "package-script:test",
+              workflow_id: "package-test",
+              coverage: "planned-measurement",
+              runnable_without_prior_artifacts: true,
+            },
+            {
+              surface_id: "package-script:verify",
+              workflow_id: "package-verify",
+              coverage: "planned-measurement",
+              runnable_without_prior_artifacts: true,
+            },
+          ],
+          skipped_surfaces: [
+            {
+              surface_id: "package-script:dev",
+              reason: "package script name is not mapped to a profiling lane yet",
+            },
+          ],
+          blind_spots: [
+            {
+              id: "runtime-source-coverage",
+              status: "not-measured",
+              follow_up:
+                "run selected workloads, then compare loaded files, routes, spans, and source coverage where available",
+            },
+          ],
+        }),
+      )
+
+      await runCli(["agent", "plan-next", outputDir], undefined, (line) => lines.push(line))
+
+      const plan = JSON.parse(lines.join("\n"))
+      expect(plan).toMatchObject({
+        schema_version: 1,
+        purpose: "agent-next-plan",
+        output_dir: outputDir,
+        status: "coverage-followup",
+        reason: "Whole-app coverage ledger has planned work or blind spots remaining.",
+        coverage_followup: {
+          schema_version: 1,
+          status: "next-probe-ready",
+          completed_workloads: ["package-test"],
+          next_workload: {
+            workflow_id: "package-verify",
+            surface_id: "package-script:verify",
+            reason: "planned workload has not been measured yet",
+          },
+          skipped_surfaces: [
+            {
+              surface_id: "package-script:dev",
+              reason: "package script name is not mapped to a profiling lane yet",
+            },
+          ],
+          blind_spots: [
+            {
+              id: "runtime-source-coverage",
+              status: "not-measured",
+            },
+          ],
+        },
+        workflow: [
+          {
+            id: "inspect",
+            command: ["performance-lab", "agent", "orient", outputDir],
+            mode: "read-only",
+          },
+          {
+            id: "run-next-probe",
+            command: ["performance-lab", "agent", "run-target", "--execute", "<target-config-json>"],
+            mode: "run",
+            requires: ["target_config_for_package-verify", "human-explicit-execution"],
+          },
+        ],
+      })
+      expect(plan.selected_finding).toBeUndefined()
+      expect(plan.task).toBeUndefined()
+      expect(plan.characterization_gate).toBeUndefined()
+      expect(plan.attempt_request_requirements).toBeUndefined()
+      expect(plan.autonomy.autonomous_repair_enabled).toBe(false)
+
+      await runCli(["agent", "orient", outputDir], undefined, (line) => orientLines.push(line))
+      const orientation = JSON.parse(orientLines.join("\n"))
+      expect(orientation.readable_artifacts.map((artifact: { name: string }) => artifact.name)).toContain(
+        "coverage-ledger.json",
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("blocks next-agent planning when evidence has no bounded task", async () => {
     const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-plan-next-no-task-"))
     const outputDir = join(root, "run")

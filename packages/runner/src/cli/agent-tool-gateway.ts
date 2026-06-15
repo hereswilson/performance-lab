@@ -265,7 +265,7 @@ async function optionalReadableArtifacts(outputDir: string) {
     (artifact) =>
       !artifact.required &&
       artifact.share_policy !== "do-not-share-by-default" &&
-      ["assessments.json", "diagnosis.json"].includes(artifact.name),
+      ["assessments.json", "coverage-ledger.json", "diagnosis.json"].includes(artifact.name),
   )
   const available = []
   for (const artifact of candidates) {

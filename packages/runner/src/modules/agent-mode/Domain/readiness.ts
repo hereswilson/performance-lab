@@ -76,7 +76,7 @@ export const agentCapabilityCommandRegistry = [
     argv: ["performance-lab", "agent", "plan-next", "<output-dir>"],
     mode: "read-only",
     description:
-      "Return a concrete bounded external-agent workflow plan from the selected finding, task policy, characterization gate, provider gate, refs-first Code Mode handoff packet with agent compatibility profiles, safe local tool script, and draft attempt request templates without enabling autonomous repair.",
+      "Return a concrete bounded external-agent workflow plan from the selected finding or a coverage-ledger follow-up probe, including task policy, characterization gate, provider gate, refs-first Code Mode handoff packet with agent compatibility profiles, safe local tool script, and draft attempt request templates without enabling autonomous repair.",
   },
   {
     name: "agent improve-target",

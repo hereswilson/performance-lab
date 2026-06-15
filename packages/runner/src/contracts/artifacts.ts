@@ -139,6 +139,15 @@ export function runArtifactCatalog(): RunnerArtifactCatalogItem[] {
         "Shared advisory diagnosis read model for normal and agent mode; may include finding IDs, evidence refs, heuristic IDs, and playbook IDs.",
     },
     {
+      name: "coverage-ledger.json",
+      kind: "json",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional whole-app coverage ledger with planned workloads, completed workloads, skipped surfaces, blind spots, and next probe context.",
+    },
+    {
       name: "agent-tasks.jsonl",
       kind: "jsonl",
       required: true,

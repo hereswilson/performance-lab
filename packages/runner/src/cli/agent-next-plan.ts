@@ -18,7 +18,7 @@ import {
 import { callLocalAgentToolScript, type LocalAgentToolScriptResult } from "./agent-tool-gateway.ts"
 import { orientLocalAgent, type AgentOrientationReport } from "./agent-orientation.ts"
 
-type AgentPlanStatus = "ready" | "blocked" | "no-action"
+type AgentPlanStatus = "ready" | "blocked" | "no-action" | "coverage-followup"
 type AgentOrientationAction = AgentOrientationReport["next_action"]
 
 type TaskListResult = {
@@ -39,6 +39,26 @@ type AgentPlanInputs = {
   task?: AgentTask
   evidence?: EvidenceRecord
   repoRoot: string
+}
+
+type WholeAppCoverageFollowup = {
+  schema_version: 1
+  status: "next-probe-ready" | "gaps-require-planning"
+  artifact: "coverage-ledger.json"
+  completed_workloads: string[]
+  pending_workloads: Array<{
+    workflow_id: string
+    surface_id: string
+    reason: string
+    runnable_without_prior_artifacts: boolean
+  }>
+  next_workload?: {
+    workflow_id: string
+    surface_id: string
+    reason: string
+  }
+  skipped_surfaces: unknown[]
+  blind_spots: unknown[]
 }
 
 type DraftAgentAttemptRequestBase = {
@@ -166,13 +186,14 @@ export type AgentNextPlanReport = {
   characterization_gate?: AgentCharacterizationGate
   provider_gate?: AgentProviderGate
   workflow: Array<{
-    id: "preflight" | "inspect" | "attempt" | "verify-record"
+    id: "preflight" | "inspect" | "attempt" | "verify-record" | "run-next-probe"
     command: string[]
     mode: "read-only" | "run"
     requires?: string[]
   }>
   read_only_tool_script: AgentCodeModeToolScript
   code_mode_packet: AgentCodeModePacket
+  coverage_followup?: WholeAppCoverageFollowup
   attempt_request_requirements?: {
     schema_version: 1
     adapter_mode: ["scripted", "command"]
@@ -200,8 +221,11 @@ export async function planNextAgentWorkflow(outputDirValue: string): Promise<Age
   if (!outputDirValue.trim()) throw new Error("missing output directory")
   const outputDir = resolve(outputDirValue)
   const orientation = await orientLocalAgent(outputDir)
-  if (orientation.next_action.kind !== "prepare-bounded-attempt")
+  if (orientation.next_action.kind !== "prepare-bounded-attempt") {
+    const coverageFollowup = await readWholeAppCoverageFollowup(outputDir)
+    if (coverageFollowup) return coverageFollowupPlan(outputDir, coverageFollowup)
     return noActionPlan(outputDir, orientation.next_action.reason)
+  }
 
   const inputs = await readPlanInputs(outputDir, orientation.next_action.finding_id)
   const task = inputs.task
@@ -294,6 +318,42 @@ function noActionPlan(outputDir: string, reason: string): AgentNextPlanReport {
       output_dir: outputDir,
       read_only_tool_script: toolScript,
     }),
+  }
+}
+
+function coverageFollowupPlan(outputDir: string, followup: WholeAppCoverageFollowup): AgentNextPlanReport {
+  const toolScript = readOnlyToolScript(outputDir)
+  return {
+    schema_version: 1,
+    product: "performance-lab",
+    purpose: "agent-next-plan",
+    output_dir: outputDir,
+    status: "coverage-followup",
+    reason: "Whole-app coverage ledger has planned work or blind spots remaining.",
+    autonomy: autonomy(),
+    workflow: [
+      {
+        id: "inspect",
+        command: ["performance-lab", "agent", "orient", outputDir],
+        mode: "read-only",
+      },
+      ...(followup.next_workload
+        ? [
+            {
+              id: "run-next-probe" as const,
+              command: ["performance-lab", "agent", "run-target", "--execute", "<target-config-json>"],
+              mode: "run" as const,
+              requires: [`target_config_for_${followup.next_workload.workflow_id}`, "human-explicit-execution"],
+            },
+          ]
+        : []),
+    ],
+    read_only_tool_script: toolScript,
+    code_mode_packet: createAgentCodeModePacket({
+      output_dir: outputDir,
+      read_only_tool_script: toolScript,
+    }),
+    coverage_followup: followup,
   }
 }
 
@@ -691,6 +751,108 @@ async function readManifestSourceRoot(outputDir: string): Promise<string | undef
   } catch {
     return undefined
   }
+}
+
+async function readWholeAppCoverageFollowup(outputDir: string): Promise<WholeAppCoverageFollowup | undefined> {
+  const ledger = await readOptionalJson(join(outputDir, "coverage-ledger.json"))
+  if (!isObject(ledger)) return undefined
+  const selectedWorkloads = arrayRecords(ledger.selected_workloads)
+  const skippedSurfaces = arrayRecords(ledger.skipped_surfaces)
+  const blindSpots = arrayRecords(ledger.blind_spots)
+  const completedWorkloads = new Set<string>(readCompletedWorkloads(ledger.completed_workloads))
+  const manifest = await readOptionalJson(join(outputDir, "manifest.json"))
+  for (const workflowId of inferCompletedWorkflowIds(outputDir, manifest, selectedWorkloads)) {
+    completedWorkloads.add(workflowId)
+  }
+
+  const pending = selectedWorkloads
+    .map((workload) => ({
+      workflow_id: stringValue(workload.workflow_id),
+      surface_id: stringValue(workload.surface_id),
+      runnable_without_prior_artifacts: workload.runnable_without_prior_artifacts !== false,
+    }))
+    .filter((workload) => workload.workflow_id && !completedWorkloads.has(workload.workflow_id))
+    .map((workload) => ({
+      ...workload,
+      reason: workload.runnable_without_prior_artifacts
+        ? "planned workload has not been measured yet"
+        : "planned workload requires a completed run artifact before measurement",
+    }))
+
+  const nextWorkload = pending.find((workload) => workload.runnable_without_prior_artifacts) ?? pending[0]
+  if (pending.length === 0 && skippedSurfaces.length === 0 && blindSpots.length === 0) return undefined
+
+  return {
+    schema_version: 1,
+    status: nextWorkload ? "next-probe-ready" : "gaps-require-planning",
+    artifact: "coverage-ledger.json",
+    completed_workloads: [...completedWorkloads].sort(),
+    pending_workloads: pending,
+    ...(nextWorkload
+      ? {
+          next_workload: {
+            workflow_id: nextWorkload.workflow_id,
+            surface_id: nextWorkload.surface_id,
+            reason: nextWorkload.reason,
+          },
+        }
+      : {}),
+    skipped_surfaces: skippedSurfaces,
+    blind_spots: blindSpots,
+  }
+}
+
+async function readOptionalJson(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as unknown
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return undefined
+    throw error
+  }
+}
+
+function inferCompletedWorkflowIds(
+  outputDir: string,
+  manifest: unknown,
+  selectedWorkloads: Array<Record<string, unknown>>,
+): string[] {
+  const candidates = new Set<string>([basenameLike(outputDir)])
+  if (isObject(manifest)) {
+    candidates.add(stringValue(manifest.id))
+    const config = manifest.config
+    if (isObject(config)) {
+      candidates.add(stringValue(config.workflow_id))
+      candidates.add(stringValue(config.agent_workflow_id))
+      if (isObject(config.target)) candidates.add(stringValue(config.target.id))
+      if (isObject(config.target_app)) candidates.add(stringValue(config.target_app.id))
+    }
+  }
+  return selectedWorkloads
+    .map((workload) => stringValue(workload.workflow_id))
+    .filter((workflowId) =>
+      [...candidates].some((candidate) => candidate === workflowId || candidate.endsWith(`-${workflowId}`)),
+    )
+}
+
+function readCompletedWorkloads(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (typeof item === "string") return [item]
+    if (isObject(item) && typeof item.workflow_id === "string") return [item.workflow_id]
+    return []
+  })
+}
+
+function arrayRecords(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter(isObject) : []
+}
+
+function stringValue(value: unknown) {
+  return typeof value === "string" ? value : ""
+}
+
+function basenameLike(path: string) {
+  return path.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) ?? ""
 }
 
 function draftAdapter(): AgentAdapterIdentity {

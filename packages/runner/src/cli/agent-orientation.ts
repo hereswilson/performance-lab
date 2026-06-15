@@ -127,6 +127,7 @@ const ORIENTATION_ARTIFACTS = new Set([
   "run-events.jsonl",
   "evidence.jsonl",
   "assessments.json",
+  "coverage-ledger.json",
   "diagnosis.json",
   "agent-tasks.jsonl",
   "agent-attempts.jsonl",
