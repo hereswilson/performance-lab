@@ -1,0 +1,23 @@
+{
+  "name": "@performance-lab/opencode-adapter",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test test",
+    "typecheck": "tsc --noEmit",
+    "typecheck:native": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@performance-lab/runner": "workspace:*",
+    "@agentclientprotocol/sdk": "0.21.0",
+    "effect": "4.0.0-beta.74"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.13",
+    "typescript": "5.8.2"
+  }
+}

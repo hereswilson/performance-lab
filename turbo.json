@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "typecheck": {
+      "outputs": []
+    },
+    "typecheck:native": {
+      "outputs": []
+    },
+    "test": {
+      "outputs": []
+    }
+  }
+}

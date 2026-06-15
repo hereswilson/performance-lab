@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicolo-ribaudo/oxc-project.github.io/refs/heads/json-schema/src/public/.oxlintrc.schema.json",
+  "options": {
+    "typeAware": false
+  },
+  "categories": {
+    "correctness": "deny",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "no-console": "off",
+    "no-control-regex": "off",
+    "no-unused-vars": "off",
+    "typescript/await-thenable": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-floating-promises": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off"
+  },
+  "ignorePatterns": [
+    "**/node_modules",
+    "**/dist",
+    "**/coverage",
+    "**/reports",
+    "**/*.d.ts"
+  ]
+}

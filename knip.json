@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "project": ["scripts/**/*.mjs"]
+    },
+    "packages/runner": {
+      "project": ["src/**/*.ts", "test/**/*.ts"],
+      "ignoreDependencies": ["devtools-protocol"]
+    },
+    "packages/opencode-adapter": {
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "extends": "@tsconfig/bun/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "noUncheckedIndexedAccess": false,
+    "types": ["bun"]
+  },
+  "include": [
+    "packages/runner/src",
+    "packages/opencode-adapter/src"
+  ]
+}

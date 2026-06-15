@@ -1,0 +1,608 @@
+{
+  "schema_version": 1,
+  "id": "dogfood-smoke",
+  "pack_id": "performance-lab-dogfood",
+  "pack_version": "0.1.0",
+  "cases": [
+    {
+      "id": "summary-alias",
+      "evidence": {
+        "finding_id": "summary-alias",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 2,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "legacy-alias-missing",
+            "confidence": 0.9
+          },
+          {
+            "id": "label-collision-risk",
+            "confidence": 0.7
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "opencode-memory-harness",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["summary-label-alias-regression"],
+      "expected_playbooks": ["preserve-label-aliases-with-collision-tests"],
+      "accepted": true,
+      "metadata": {
+        "runtimes": ["bun"],
+        "frameworks": ["electron"],
+        "platforms": ["windows"],
+        "apps": ["opencode"],
+        "techniques": ["compatibility"]
+      }
+    },
+    {
+      "id": "adapter-boundary",
+      "evidence": {
+        "finding_id": "adapter-boundary",
+        "measured_facts": [
+          {
+            "metric": "typecheck_errors",
+            "before": 0,
+            "after": 3,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "generic-package-imports-app-service",
+            "confidence": 0.95
+          },
+          {
+            "id": "typecheck-fails-outside-source-app",
+            "confidence": 0.8
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "runner-adapter-boundary",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["adapter-boundary-leak"],
+      "expected_playbooks": ["move-app-service-behind-adapter-port"],
+      "accepted": true,
+      "metadata": {
+        "runtimes": ["bun", "node"],
+        "frameworks": ["performance-lab"],
+        "platforms": ["linux"],
+        "apps": ["opencode"],
+        "techniques": ["architecture"]
+      }
+    },
+    {
+      "id": "cache-hit-side-effect",
+      "evidence": {
+        "finding_id": "cache-hit-side-effect",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "cache-hit-mutates-artifacts",
+            "confidence": 0.9
+          },
+          {
+            "id": "background-sampler-after-return",
+            "confidence": 0.8
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "runner-cache-hit",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["cache-hit-background-sampler"],
+      "expected_playbooks": ["prove-cache-hit-does-not-start-sampler"],
+      "accepted": true,
+      "metadata": {
+        "runtimes": ["bun"],
+        "frameworks": ["performance-lab"],
+        "platforms": ["windows"],
+        "apps": ["generic-electron"],
+        "techniques": ["cache"]
+      }
+    },
+    {
+      "id": "stale-file-dependency",
+      "evidence": {
+        "finding_id": "stale-file-dependency",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 2,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "file-dependency-copy-stale",
+            "confidence": 0.9
+          },
+          {
+            "id": "test-fails-after-package-change",
+            "confidence": 0.8
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "opencode-compatibility",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["stale-local-file-dependency"],
+      "expected_playbooks": ["refresh-file-dependency-and-add-wiring-test"],
+      "accepted": true,
+      "metadata": {
+        "runtimes": ["bun"],
+        "frameworks": ["performance-lab"],
+        "platforms": ["linux"],
+        "apps": ["opencode"],
+        "techniques": ["compatibility"]
+      }
+    },
+    {
+      "id": "stale-file-dependency-contradicted",
+      "evidence": {
+        "finding_id": "stale-file-dependency-contradicted",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "file-dependency-copy-stale",
+            "confidence": 0.9
+          },
+          {
+            "id": "package-resolves-current-source",
+            "confidence": 0.35
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "opencode-compatibility",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["stale-local-file-dependency"],
+      "expected_playbooks": ["refresh-file-dependency-and-add-wiring-test"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["bun"],
+        "frameworks": ["performance-lab"],
+        "platforms": ["linux"],
+        "apps": ["opencode"],
+        "techniques": ["compatibility", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "summary-alias-contradicted",
+      "evidence": {
+        "finding_id": "summary-alias-contradicted",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "legacy-alias-missing",
+            "confidence": 0.9
+          },
+          {
+            "id": "legacy-alias-present",
+            "confidence": 0.4
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "opencode-memory-harness",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["summary-label-alias-regression"],
+      "expected_playbooks": ["preserve-label-aliases-with-collision-tests"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["bun"],
+        "frameworks": ["electron"],
+        "platforms": ["windows"],
+        "apps": ["opencode"],
+        "techniques": ["compatibility", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "cache-hit-contradicted",
+      "evidence": {
+        "finding_id": "cache-hit-contradicted",
+        "measured_facts": [
+          {
+            "metric": "artifact_mutations_after_cache_hit",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "cache-hit-mutates-artifacts",
+            "confidence": 0.9
+          },
+          {
+            "id": "cache-hit-no-background-writes",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "runner-cache-hit",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["cache-hit-background-sampler"],
+      "expected_playbooks": ["prove-cache-hit-does-not-start-sampler"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["bun"],
+        "frameworks": ["performance-lab"],
+        "platforms": ["windows"],
+        "apps": ["generic-electron"],
+        "techniques": ["cache", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "adapter-boundary-contradicted",
+      "evidence": {
+        "finding_id": "adapter-boundary-contradicted",
+        "measured_facts": [
+          {
+            "metric": "typecheck_errors",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "generic-package-imports-app-service",
+            "confidence": 0.9
+          },
+          {
+            "id": "runner-typechecks-standalone",
+            "confidence": 0.35
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "runner-adapter-boundary",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["adapter-boundary-leak"],
+      "expected_playbooks": ["move-app-service-behind-adapter-port"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["bun", "node"],
+        "frameworks": ["performance-lab"],
+        "platforms": ["linux"],
+        "apps": ["opencode"],
+        "techniques": ["architecture", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "timeout-contract-contradicted",
+      "evidence": {
+        "finding_id": "timeout-contract-contradicted",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "default-timeout-hook-fails",
+            "confidence": 0.9
+          },
+          {
+            "id": "default-timeout-passes",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "harness-timeout-contract",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["test-timeout-contract"],
+      "expected_playbooks": ["codify-harness-timeout-contract"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node"],
+        "frameworks": ["react"],
+        "platforms": ["windows"],
+        "apps": ["generic-electron"],
+        "techniques": ["test-contract", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "file-watcher-contradicted",
+      "evidence": {
+        "finding_id": "file-watcher-contradicted",
+        "measured_facts": [
+          {
+            "metric": "watcher_count_delta",
+            "before": 0,
+            "after": 12,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "watcher-count-grows",
+            "confidence": 0.9
+          },
+          {
+            "id": "watcher-count-returns-to-baseline",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "file-watcher-churn",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["node-file-watcher-growth"],
+      "expected_playbooks": ["scope-and-dispose-file-watchers"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node", "bun"],
+        "frameworks": ["node", "performance-lab"],
+        "platforms": ["windows", "linux"],
+        "apps": ["generic-node", "opencode"],
+        "techniques": ["memory", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "react-renderer-contradicted",
+      "evidence": {
+        "finding_id": "react-renderer-contradicted",
+        "measured_facts": [
+          {
+            "metric": "dom_node_delta",
+            "before": 0,
+            "after": 250,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "dom-nodes-grow-after-navigation",
+            "confidence": 0.9
+          },
+          {
+            "id": "dom-nodes-return-to-baseline",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "react-renderer-route-churn",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["react-renderer-dom-retention"],
+      "expected_playbooks": ["unmount-react-roots-and-clear-subscriptions"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node", "bun"],
+        "frameworks": ["react", "electron"],
+        "platforms": ["windows", "linux"],
+        "apps": ["generic-electron", "opencode"],
+        "techniques": ["memory", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "ipc-listener-contradicted",
+      "evidence": {
+        "finding_id": "ipc-listener-contradicted",
+        "measured_facts": [
+          {
+            "metric": "ipc_listener_delta",
+            "before": 0,
+            "after": 8,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "ipc-listener-count-grows",
+            "confidence": 0.9
+          },
+          {
+            "id": "ipc-listeners-disposed-on-close",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "electron-ipc-window-churn",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["electron-ipc-listener-leak"],
+      "expected_playbooks": ["dispose-ipc-listeners-on-window-lifecycle"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node", "bun"],
+        "frameworks": ["electron"],
+        "platforms": ["windows", "linux"],
+        "apps": ["generic-electron", "opencode"],
+        "techniques": ["memory", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "websocket-session-contradicted",
+      "evidence": {
+        "finding_id": "websocket-session-contradicted",
+        "measured_facts": [
+          {
+            "metric": "retained_session_delta",
+            "before": 0,
+            "after": 5,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "websocket-close-leaves-session",
+            "confidence": 0.9
+          },
+          {
+            "id": "sessions-disposed-after-close",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "websocket-session-close-churn",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["websocket-session-retention"],
+      "expected_playbooks": ["close-session-sockets-and-remove-listeners"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node", "bun"],
+        "frameworks": ["websocket", "http", "electron"],
+        "platforms": ["windows", "linux"],
+        "apps": ["generic-node", "generic-electron", "opencode"],
+        "techniques": ["memory", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "startup-preload-contradicted",
+      "evidence": {
+        "finding_id": "startup-preload-contradicted",
+        "measured_facts": [
+          {
+            "metric": "startup_duration_delta_ms",
+            "before": 500,
+            "after": 900,
+            "unit": "ms"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "startup-duration-regressed",
+            "confidence": 0.9
+          },
+          {
+            "id": "startup-regression-outside-app-code",
+            "confidence": 0.3
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "electron-startup-budget",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["startup-preload-regression"],
+      "expected_playbooks": ["defer-startup-work-and-add-startup-budget"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node", "bun"],
+        "frameworks": ["electron"],
+        "platforms": ["windows", "linux"],
+        "apps": ["generic-electron", "opencode"],
+        "techniques": ["speed", "contradictory-evidence"]
+      }
+    },
+    {
+      "id": "timeout-false-positive",
+      "evidence": {
+        "finding_id": "timeout-false-positive",
+        "measured_facts": [
+          {
+            "metric": "failing_tests",
+            "before": 0,
+            "after": 1,
+            "unit": "count"
+          }
+        ],
+        "symptoms": [
+          {
+            "id": "default-timeout-hook-fails",
+            "confidence": 0.95
+          },
+          {
+            "id": "passes-with-harness-timeout",
+            "confidence": 0.8
+          }
+        ],
+        "hypotheses": [],
+        "repairs": [],
+        "verification": {
+          "workload": "harness-timeout-contract",
+          "minimum_improvement_ratio": 1
+        }
+      },
+      "expected_causes": ["test-timeout-contract"],
+      "expected_playbooks": ["codify-harness-timeout-contract"],
+      "accepted": false,
+      "metadata": {
+        "runtimes": ["node"],
+        "frameworks": ["react"],
+        "platforms": ["windows"],
+        "apps": ["generic-electron"],
+        "techniques": ["test-contract"]
+      }
+    }
+  ]
+}

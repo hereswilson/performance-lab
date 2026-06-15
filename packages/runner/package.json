@@ -1,0 +1,30 @@
+{
+  "name": "@performance-lab/runner",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "performance-lab": "./src/cli/entrypoint.ts",
+    "performance-lab-telemetry-collector": "./src/cli/telemetry-collector-entrypoint.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "memory:harness": "bun ./src/cli/entrypoint.ts",
+    "test": "bun test test",
+    "typecheck": "tsc --noEmit",
+    "typecheck:native": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "0.21.0",
+    "effect": "4.0.0-beta.74"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.13",
+    "devtools-protocol": "0.0.1646372",
+    "fast-check": "4.8.0",
+    "typescript": "5.8.2"
+  }
+}

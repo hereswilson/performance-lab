@@ -1,0 +1,17 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Performance Lab API",
+  "entryPoints": [
+    "packages/runner/src/contracts/index.ts",
+    "packages/runner/src/modules/agent-mode/PublicAPI/index.ts",
+    "packages/opencode-adapter/src/index.ts"
+  ],
+  "tsconfig": "tsconfig.typedoc.json",
+  "out": "docs/api",
+  "readme": "README.md",
+  "excludePrivate": true,
+  "excludeProtected": true,
+  "excludeInternal": true,
+  "excludeExternals": true,
+  "treatWarningsAsErrors": false
+}
