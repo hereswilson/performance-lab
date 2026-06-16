@@ -44,10 +44,29 @@ async function resolveLocalDesktopAppTarget(input: Parameters<DesktopAppDriver["
   const desktopDir = join(repoRoot, "packages", "desktop")
   return {
     command: "node",
-    args: [join(desktopDir, "node_modules", "electron-vite", "bin", "electron-vite.js"), "dev"],
+    args: [
+      join(desktopDir, "node_modules", "electron-vite", "bin", "electron-vite.js"),
+      "dev",
+      ...electronRemoteDebuggingArgs(input.config),
+    ],
     cwd: desktopDir,
     source: "repo-local",
     prestart: [{ command: "bun", args: ["./scripts/predev.ts"], cwd: desktopDir }],
+  }
+}
+
+function electronRemoteDebuggingArgs(config: { ui_trace_control: string; cdp_endpoint?: string }) {
+  if (config.ui_trace_control !== "electron-cdp" || !config.cdp_endpoint) return []
+  const port = cdpEndpointPort(config.cdp_endpoint)
+  return port ? ["--remoteDebuggingPort", port] : []
+}
+
+function cdpEndpointPort(endpoint: string) {
+  try {
+    const url = new URL(endpoint)
+    return url.port || (url.protocol === "http:" ? "80" : "")
+  } catch {
+    return undefined
   }
 }
 

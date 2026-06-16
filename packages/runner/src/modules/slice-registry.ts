@@ -74,6 +74,20 @@ export const featureSlices: FeatureSliceDefinition[] = [
     firstTest: "electron-pressure runs the generic desktop pressure loop",
   },
   {
+    name: "ui-trace",
+    status: "materialized",
+    owns: ["UI control adapters", "safe renderer interaction scenarios", "UI trace artifacts"],
+    doesNotOwn: ["desktop app target resolution", "browser installation", "source repair"],
+    firstTest: "drives safe CDP renderer scenarios and records trace artifacts",
+  },
+  {
+    name: "runtime-trace",
+    status: "materialized",
+    owns: ["generic runtime trace workloads", "surface trace method catalog", "runtime trace artifacts"],
+    doesNotOwn: ["UI renderer control", "opencode-specific server routes", "source repair"],
+    firstTest: "runs a command trace and writes shared runtime trace artifacts",
+  },
+  {
     name: "experiment-runner",
     status: "materialized",
     owns: ["run orchestration", "target sampling lifecycle", "cache mode orchestration"],

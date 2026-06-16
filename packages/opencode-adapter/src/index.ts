@@ -24,7 +24,7 @@ import {
 import {
   type AgentCommandPurpose,
   type AgentVerificationResult,
-} from "@performance-lab/runner/contracts/index"
+} from "@performance-lab/runner/contracts/agent"
 import { Cause, Effect } from "effect"
 
 export type AcpLifecycleService = {

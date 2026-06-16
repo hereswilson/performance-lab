@@ -59,6 +59,27 @@ describe("performance lab runner contracts", () => {
   test("parses an agent-facing target app config into a dry-run runner config", () => {
     const targetConfig = parseTargetAppConfig({
       schema_version: 1,
+      agent_workflow_id: "package-verify",
+      execution_environment: {
+        id: "windows-local",
+        kind: "host",
+        platform: "windows",
+        arch: "x64",
+      },
+      coverage_ledger: {
+        schema_version: 1,
+        status: "plan-only",
+        selected_workloads: [
+          {
+            surface_id: "package-script:verify",
+            workflow_id: "package-verify",
+            coverage: "planned-measurement",
+            runnable_without_prior_artifacts: true,
+          },
+        ],
+        skipped_surfaces: [],
+        blind_spots: [],
+      },
       target: {
         id: "desktop-app",
         kind: "desktop",
@@ -77,6 +98,9 @@ describe("performance lab runner contracts", () => {
         duration_ms: 1_000,
         cache_mode: "off",
         output_root: "/tmp/performance-lab",
+        resource_profile: {
+          id: "low-spec-2c-8gb",
+        },
         snapshot_rss_mb: 64,
         snapshot_growth_mb: 4,
         sample_ms: 250,
@@ -91,8 +115,19 @@ describe("performance lab runner contracts", () => {
 
     const runnerConfig = targetAppConfigToRunnerConfig(targetConfig, { dry_run: true })
 
+    expect(targetConfig.agent_workflow_id).toBe("package-verify")
+    expect(targetConfig.execution_environment).toMatchObject({
+      id: "windows-local",
+      kind: "host",
+      platform: "windows",
+    })
+    expect(targetConfig.coverage_ledger).toMatchObject({
+      schema_version: 1,
+      selected_workloads: [{ workflow_id: "package-verify" }],
+    })
     expect(targetConfig.improvement_scope.allowed_paths).toEqual(["src/renderer"])
     expect(runnerConfig).toMatchObject({
+      agent_workflow_id: "package-verify",
       target: {
         kind: "desktop",
         command: "npm",
@@ -109,6 +144,14 @@ describe("performance lab runner contracts", () => {
       duration_ms: 1_000,
       cache_mode: "off",
       output_root: "/tmp/performance-lab",
+      resource_profile: {
+        id: "low-spec-2c-8gb",
+        title: "Low-spec 2 CPU / 8 GB",
+        constraints: {
+          cpu_count: 2,
+          memory_mb: 8192,
+        },
+      },
       snapshot_rss_mb: 64,
       snapshot_growth_mb: 4,
       sample_ms: 250,
@@ -120,6 +163,277 @@ describe("performance lab runner contracts", () => {
         verification: { command: "bun run verify" },
       },
     })
+  })
+
+  test("parses a UI trace target app config with bounded CDP interaction controls", () => {
+    const targetConfig = parseTargetAppConfig({
+      schema_version: 1,
+      agent_workflow_id: "workspace-desktop-ui-trace",
+      target: {
+        id: "desktop-ui",
+        kind: "desktop",
+        command: "bun",
+        args: ["run", "dev"],
+        cwd: "/repo/app/packages/desktop",
+        env_policy: { mode: "allowlist", explicit: { OPENCODE_TEST_ONBOARDING: "1" }, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "ui-trace",
+        mode: "combined",
+        duration_ms: 5_000,
+        serve_start_timeout_ms: 60_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/ui",
+        cdp_metrics: true,
+        cdp_endpoint: "http://127.0.0.1:9222",
+        ui_trace: {
+          control: "electron-cdp",
+          trace_levels: ["smoke", "interaction"],
+          scenarios: ["discover", "scroll"],
+          scenario_budget_ms: 1_500,
+        },
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages/ui", "packages/desktop"],
+        required_tests: ["bun test packages/ui"],
+        verification: { command: "bun run verify" },
+      },
+    })
+
+    expect(targetAppConfigToRunnerConfig(targetConfig)).toMatchObject({
+      workload: "ui-trace",
+      serve_start_timeout_ms: 60_000,
+      cdp_metrics: true,
+      cdp_endpoint: "http://127.0.0.1:9222",
+      ui_trace: {
+        control: "electron-cdp",
+        trace_levels: ["smoke", "interaction"],
+        scenarios: ["discover", "scroll"],
+        scenario_budget_ms: 1500,
+      },
+    })
+  })
+
+  test("parses generic runtime trace target app configs", () => {
+    const targetConfig = parseTargetAppConfig({
+      schema_version: 1,
+      agent_workflow_id: "workspace-cli-trace",
+      target: {
+        id: "cli",
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "cli", "--help"],
+        cwd: "/repo/app",
+        env_policy: { mode: "allowlist", explicit: {}, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "cli-trace",
+        mode: "combined",
+        duration_ms: 2_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/cli",
+        runtime_trace: {
+          pack_ids: ["process-tree", "startup-import"],
+          symptoms: ["startup-latency"],
+        },
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages/cli"],
+        required_tests: ["bun test packages/cli"],
+        verification: { command: "bun run verify" },
+      },
+    })
+
+    expect(targetAppConfigToRunnerConfig(targetConfig)).toMatchObject({
+      workload: "cli-trace",
+      runtime_trace: {
+        pack_ids: ["process-tree", "startup-import"],
+        symptoms: ["startup-latency"],
+      },
+      target: {
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "cli", "--help"],
+      },
+    })
+  })
+
+  test("accepts deeper runtime trace pack ids in target app configs", () => {
+    const targetConfig = parseTargetAppConfig({
+      schema_version: 1,
+      agent_workflow_id: "workspace-deep-trace",
+      target: {
+        id: "deep-trace",
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "trace"],
+        cwd: "/repo/app",
+        env_policy: { mode: "allowlist", explicit: {}, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "cli-trace",
+        mode: "combined",
+        duration_ms: 2_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/deep-trace",
+        runtime_trace: {
+          pack_ids: [
+            "ui-renderer-trace",
+            "memory-forensics",
+            "cpu-profile",
+            "server-cli-runtime",
+            "build-tooling-trace",
+            "platform-profiler",
+          ],
+          symptoms: ["heap-retention", "hot-cpu-path", "build-tooling-latency"],
+        },
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages"],
+        required_tests: ["bun test"],
+        verification: { command: "bun run verify" },
+      },
+    })
+
+    expect(targetAppConfigToRunnerConfig(targetConfig).runtime_trace).toEqual({
+      pack_ids: [
+        "ui-renderer-trace",
+        "memory-forensics",
+        "cpu-profile",
+        "server-cli-runtime",
+        "build-tooling-trace",
+        "platform-profiler",
+      ],
+      symptoms: ["heap-retention", "hot-cpu-path", "build-tooling-latency"],
+    })
+  })
+
+  test("keeps UI trace options scoped to the UI trace workload", () => {
+    const base = {
+      schema_version: 1,
+      target: {
+        id: "cli",
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "cli"],
+        cwd: "/repo/app",
+        env_policy: { mode: "allowlist", explicit: {}, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "cli-trace",
+        mode: "combined",
+        duration_ms: 1_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/cli",
+        ui_trace: { control: "electron-cdp" },
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages/cli"],
+        required_tests: ["bun test packages/cli"],
+        verification: { command: "bun run verify" },
+      },
+    }
+
+    expect(() => parseTargetAppConfig(base)).toThrow("measurement.ui_trace requires measurement.workload ui-trace")
+  })
+
+  test("rejects unknown runtime trace causal packs", () => {
+    const base = {
+      schema_version: 1,
+      target: {
+        id: "cli",
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "cli"],
+        cwd: "/repo/app",
+        env_policy: { mode: "allowlist", explicit: {}, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "cli-trace",
+        mode: "combined",
+        duration_ms: 1_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/cli",
+        runtime_trace: { pack_ids: ["unknown-pack"] },
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages/cli"],
+        required_tests: ["bun test packages/cli"],
+        verification: { command: "bun run verify" },
+      },
+    }
+
+    expect(() => parseTargetAppConfig(base)).toThrow(
+      "measurement.runtime_trace.pack_ids must contain only process-tree, session-growth, sse-event-backpressure, large-repo-io-snapshot, renderer-ui-streaming, tui-input-render, startup-import, sqlite-storage, ui-renderer-trace, memory-forensics, cpu-profile, server-cli-runtime, build-tooling-trace, platform-profiler",
+    )
+  })
+
+  test("rejects unknown target resource profiles", () => {
+    const base = {
+      schema_version: 1,
+      target: {
+        id: "cli",
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "cli"],
+        cwd: "/repo/app",
+        env_policy: { mode: "allowlist", explicit: {}, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "cli-trace",
+        mode: "combined",
+        duration_ms: 1_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/cli",
+        resource_profile: { id: "mystery-laptop" },
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages/cli"],
+        required_tests: ["bun test packages/cli"],
+        verification: { command: "bun run verify" },
+      },
+    }
+
+    expect(() => parseTargetAppConfig(base)).toThrow(
+      "measurement.resource_profile.id must be one of native-host, low-spec-2c-8gb, tight-memory-2c-4gb, cpu-bound-2c-4x, ui-cpu-4x, large-workspace",
+    )
+  })
+
+  test("rejects unknown runtime trace target app workloads", () => {
+    const base = {
+      schema_version: 1,
+      target: {
+        id: "unknown",
+        kind: "self-profile",
+        command: "bun",
+        args: ["run", "unknown"],
+        cwd: "/repo/app",
+        env_policy: { mode: "allowlist", explicit: {}, allowlist: ["PATH"] },
+      },
+      measurement: {
+        workload: "unknown-trace",
+        mode: "combined",
+        duration_ms: 1_000,
+        cache_mode: "off",
+        output_root: "/tmp/performance-lab/unknown",
+      },
+      improvement_scope: {
+        source_root: "/repo/app",
+        allowed_paths: ["packages/cli"],
+        required_tests: ["bun test packages/cli"],
+        verification: { command: "bun run verify" },
+      },
+    }
+
+    expect(() => parseTargetAppConfig(base)).toThrow(
+      "measurement.workload must be one of desktop-webkit, electron-pressure, ui-trace, cli-trace, startup-trace, server-trace, tui-trace, ipc-trace, io-artifact-trace, agent-loop-trace",
+    )
   })
 
   test("rejects unsafe target app configs before runner compilation", () => {
@@ -152,7 +466,8 @@ describe("performance lab runner contracts", () => {
       { config: { ...base, schema_version: 2 }, message: "schema_version must be 1" },
       {
         config: { ...base, measurement: { ...base.measurement, workload: "serve-sse" } },
-        message: "measurement.workload must be one of desktop-webkit, electron-pressure",
+        message:
+          "measurement.workload must be one of desktop-webkit, electron-pressure, ui-trace, cli-trace, startup-trace, server-trace, tui-trace, ipc-trace, io-artifact-trace, agent-loop-trace",
       },
       {
         config: { ...base, target: { ...base.target, command: "npm && rm -rf ." } },
@@ -169,6 +484,17 @@ describe("performance lab runner contracts", () => {
       {
         config: { ...base, measurement: { ...base.measurement, cdp_endpoint: "https://example.com/json" } },
         message: "measurement.cdp_endpoint must be local loopback",
+      },
+      {
+        config: {
+          ...base,
+          measurement: {
+            ...base.measurement,
+            workload: "electron-pressure",
+            ui_trace: { control: "electron-cdp" },
+          },
+        },
+        message: "measurement.ui_trace requires measurement.workload ui-trace",
       },
     ]
 
@@ -831,6 +1157,8 @@ describe("performance lab runner contracts", () => {
   test("preserves compatibility workload names and artifact names", () => {
     expect(workloadNames).toEqual([
       "acp-mcp-lifecycle",
+      "agent-loop-trace",
+      "cli-trace",
       "desktop-webkit",
       "diff-snapshot",
       "electron-pressure",
@@ -838,6 +1166,8 @@ describe("performance lab runner contracts", () => {
       "file-read-repeat",
       "file-route-slices",
       "file-status-repeat",
+      "io-artifact-trace",
+      "ipc-trace",
       "long-session",
       "metadata-route-slices",
       "mcp-lsp-multiplier",
@@ -848,7 +1178,11 @@ describe("performance lab runner contracts", () => {
       "session-resume",
       "shell-output-control",
       "sse-close-wait",
+      "server-trace",
+      "startup-trace",
       "sync-event-slices",
+      "tui-trace",
+      "ui-trace",
       "webkit-gtk-smoke",
     ])
     expect(runArtifactCatalog().map((artifact) => artifact.name)).toEqual([
@@ -866,6 +1200,11 @@ describe("performance lab runner contracts", () => {
       "assessments.json",
       "diagnosis.json",
       "coverage-ledger.json",
+      "environment-inventory.json",
+      "drilldown-plan.json",
+      "finding-lineage.json",
+      "zoom-targets.jsonl",
+      "stability-results.jsonl",
       "agent-tasks.jsonl",
       "agent-attempts.jsonl",
       "agent-patch-rejections.jsonl",
@@ -875,6 +1214,14 @@ describe("performance lab runner contracts", () => {
       "agent-reviews.jsonl",
       "model-evaluations.jsonl",
       "cdp-metrics.jsonl",
+      "runtime-trace-plan.json",
+      "runtime-trace-spans.jsonl",
+      "runtime-trace-events.jsonl",
+      "runtime-trace-metrics.jsonl",
+      "ui-trace-plan.json",
+      "ui-targets.jsonl",
+      "ui-scenarios.jsonl",
+      "ui-trace-events.jsonl",
       "process-logs",
       "native-diagnostics",
       "heap-snapshots",

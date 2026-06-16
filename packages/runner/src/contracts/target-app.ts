@@ -1,9 +1,18 @@
 import { isAbsolute, relative, resolve } from "node:path"
 import { createRunAssessmentPlan, validateRunAssessmentPlan } from "./assessment.ts"
+import {
+  isRunnerResourceProfileId,
+  normalizeRunnerResourceProfile,
+  runnerResourceProfileIds,
+  type RunnerResourceProfileInput,
+} from "./resource-profile.ts"
 import { type RunnerConfig, type RunnerTargetEnvPolicy } from "./run.ts"
 
 export type TargetAppConfig = {
   schema_version: 1
+  agent_workflow_id?: string
+  execution_environment?: TargetAppExecutionEnvironment
+  coverage_ledger?: TargetAppCoverageLedger
   target: {
     id: string
     kind: "desktop" | "self-profile"
@@ -22,10 +31,22 @@ export type TargetAppConfig = {
     snapshot_rss_mb?: number
     snapshot_growth_mb?: number
     sample_ms?: number
+    serve_start_timeout_ms?: number
     cdp_metrics?: boolean
     cdp_endpoint?: string
     cdp_timeout_ms?: number
     electron_sidecar_commands?: string[]
+    ui_trace?: {
+      control?: string
+      trace_levels?: string[]
+      scenarios?: string[]
+      scenario_budget_ms?: number
+    }
+    runtime_trace?: {
+      pack_ids?: string[]
+      symptoms?: string[]
+    }
+    resource_profile?: RunnerResourceProfileInput
     file_count?: number
     file_size_kb?: number
   }
@@ -39,12 +60,60 @@ export type TargetAppConfig = {
   }
 }
 
-const TOP_LEVEL_FIELDS = new Set(["schema_version", "target", "measurement", "improvement_scope"])
+export type TargetAppExecutionEnvironment = {
+  id: string
+  kind: "host" | "container" | "wsl" | "remote" | "registered"
+  platform: "windows" | "linux" | "macos" | "other"
+  arch?: string
+}
+
+export type TargetAppCoverageLedger = {
+  schema_version: 1
+  status?: string
+  selected_workloads?: unknown[]
+  skipped_surfaces?: unknown[]
+  blind_spots?: unknown[]
+  completed_workloads?: unknown[]
+  [key: string]: unknown
+}
+
+const TOP_LEVEL_FIELDS = new Set([
+  "schema_version",
+  "agent_workflow_id",
+  "execution_environment",
+  "coverage_ledger",
+  "target",
+  "measurement",
+  "improvement_scope",
+])
+const EXECUTION_ENVIRONMENT_FIELDS = new Set(["id", "kind", "platform", "arch"])
 const TARGET_FIELDS = new Set(["id", "kind", "command", "args", "cwd", "env_policy"])
 const ENV_POLICY_FIELDS = new Set(["mode", "explicit", "allowlist"])
-const TARGET_APP_WORKLOADS = ["desktop-webkit", "electron-pressure"]
+const TARGET_APP_WORKLOADS = [
+  "desktop-webkit",
+  "electron-pressure",
+  "ui-trace",
+  "cli-trace",
+  "startup-trace",
+  "server-trace",
+  "tui-trace",
+  "ipc-trace",
+  "io-artifact-trace",
+  "agent-loop-trace",
+]
 const TARGET_APP_MEASUREMENT_MODES = ["memory", "speed", "combined"]
 const TARGET_APP_CACHE_MODES = ["off", "sanity", "incremental", "full", "regression", "bisect"]
+const UI_TRACE_CONTROLS = [
+  "auto",
+  "browser-cdp",
+  "electron-cdp",
+  "desktop-automation-harness",
+  "device-or-emulator-harness",
+  "terminal-frame-capture",
+  "host-app-harness",
+]
+const UI_TRACE_LEVELS = ["smoke", "interaction", "hot-path"]
+const UI_TRACE_SCENARIOS = ["discover", "idle", "scroll"]
 const MEASUREMENT_FIELDS = new Set([
   "workload",
   "mode",
@@ -55,13 +124,44 @@ const MEASUREMENT_FIELDS = new Set([
   "snapshot_rss_mb",
   "snapshot_growth_mb",
   "sample_ms",
+  "serve_start_timeout_ms",
   "cdp_metrics",
   "cdp_endpoint",
   "cdp_timeout_ms",
   "electron_sidecar_commands",
+  "ui_trace",
+  "runtime_trace",
+  "resource_profile",
   "file_count",
   "file_size_kb",
 ])
+const UI_TRACE_FIELDS = new Set(["control", "trace_levels", "scenarios", "scenario_budget_ms"])
+const RUNTIME_TRACE_FIELDS = new Set(["pack_ids", "symptoms"])
+const RESOURCE_PROFILE_FIELDS = new Set(["id", "constraints"])
+const RESOURCE_PROFILE_CONSTRAINT_FIELDS = new Set([
+  "cpu_count",
+  "memory_mb",
+  "cpu_throttle",
+  "synthetic_file_count",
+  "synthetic_file_size_kb",
+  "cold_cache",
+])
+const RUNTIME_TRACE_PACK_IDS = [
+  "process-tree",
+  "session-growth",
+  "sse-event-backpressure",
+  "large-repo-io-snapshot",
+  "renderer-ui-streaming",
+  "tui-input-render",
+  "startup-import",
+  "sqlite-storage",
+  "ui-renderer-trace",
+  "memory-forensics",
+  "cpu-profile",
+  "server-cli-runtime",
+  "build-tooling-trace",
+  "platform-profiler",
+]
 const IMPROVEMENT_SCOPE_FIELDS = new Set(["source_root", "allowed_paths", "required_tests", "verification"])
 const VERIFICATION_FIELDS = new Set(["command"])
 
@@ -82,6 +182,9 @@ export function validateTargetAppConfig(value: unknown): string[] {
   return [
     ...unsupportedFields(value, TOP_LEVEL_FIELDS),
     ...(value.schema_version === 1 ? [] : ["schema_version must be 1"]),
+    ...optionalMetadataId(value.agent_workflow_id, "agent_workflow_id"),
+    ...validateExecutionEnvironment(value.execution_environment),
+    ...validateCoverageLedger(value.coverage_ledger),
     ...validateTarget(target),
     ...validateMeasurement(measurement),
     ...validateImprovementScope(scope),
@@ -109,7 +212,11 @@ export function targetAppConfigToRunnerConfig(input: TargetAppConfig, options: {
     cache_mode: input.measurement.cache_mode,
     output_root: input.measurement.output_root,
     dry_run: options.dry_run ?? false,
+    ...(input.agent_workflow_id === undefined ? {} : { agent_workflow_id: input.agent_workflow_id }),
     ...(input.measurement.sample_ms === undefined ? {} : { sample_ms: input.measurement.sample_ms }),
+    ...(input.measurement.serve_start_timeout_ms === undefined
+      ? {}
+      : { serve_start_timeout_ms: input.measurement.serve_start_timeout_ms }),
     ...(input.measurement.snapshot_rss_mb === undefined ? {} : { snapshot_rss_mb: input.measurement.snapshot_rss_mb }),
     ...(input.measurement.snapshot_growth_mb === undefined ? {} : { snapshot_growth_mb: input.measurement.snapshot_growth_mb }),
     ...(input.measurement.cdp_metrics === undefined ? {} : { cdp_metrics: input.measurement.cdp_metrics }),
@@ -118,10 +225,40 @@ export function targetAppConfigToRunnerConfig(input: TargetAppConfig, options: {
     ...(input.measurement.electron_sidecar_commands === undefined
       ? {}
       : { electron_sidecar_commands: input.measurement.electron_sidecar_commands }),
+    ...(input.measurement.ui_trace === undefined ? {} : { ui_trace: input.measurement.ui_trace }),
+    ...(input.measurement.runtime_trace === undefined ? {} : { runtime_trace: input.measurement.runtime_trace }),
+    ...(input.measurement.resource_profile === undefined
+      ? {}
+      : { resource_profile: normalizeRunnerResourceProfile(input.measurement.resource_profile) }),
     ...(input.measurement.file_count === undefined ? {} : { file_count: input.measurement.file_count }),
     ...(input.measurement.file_size_kb === undefined ? {} : { file_size_kb: input.measurement.file_size_kb }),
     agent_improvement_scope: input.improvement_scope,
   }
+}
+
+function validateCoverageLedger(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!isRecord(value)) return ["coverage_ledger must be an object"]
+  return [
+    ...(value.schema_version === 1 ? [] : ["coverage_ledger.schema_version must be 1"]),
+    ...optionalArray(value.selected_workloads, "coverage_ledger.selected_workloads"),
+    ...optionalArray(value.skipped_surfaces, "coverage_ledger.skipped_surfaces"),
+    ...optionalArray(value.blind_spots, "coverage_ledger.blind_spots"),
+    ...optionalArray(value.completed_workloads, "coverage_ledger.completed_workloads"),
+  ]
+}
+
+function validateExecutionEnvironment(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!isRecord(value)) return ["execution_environment must be an object"]
+  return [
+    ...unsupportedFields(value, EXECUTION_ENVIRONMENT_FIELDS, "execution_environment"),
+    ...requiredString(value.id, "execution_environment.id"),
+    ...optionalMetadataId(value.id, "execution_environment.id"),
+    ...oneOf(value.kind, "execution_environment.kind", ["host", "container", "wsl", "remote", "registered"]),
+    ...oneOf(value.platform, "execution_environment.platform", ["windows", "linux", "macos", "other"]),
+    ...optionalString(value.arch, "execution_environment.arch"),
+  ]
 }
 
 export function resolveTargetAppAllowedPaths(input: TargetAppConfig): string[] {
@@ -161,6 +298,7 @@ function validateMeasurement(value: unknown): string[] {
       ? ["measurement.output_root must be an absolute local path"]
       : []),
     ...optionalNumber(value.sample_ms, "measurement.sample_ms"),
+    ...optionalNumber(value.serve_start_timeout_ms, "measurement.serve_start_timeout_ms"),
     ...optionalNumber(value.snapshot_rss_mb, "measurement.snapshot_rss_mb"),
     ...optionalNumber(value.snapshot_growth_mb, "measurement.snapshot_growth_mb"),
     ...optionalBoolean(value.cdp_metrics, "measurement.cdp_metrics"),
@@ -170,8 +308,60 @@ function validateMeasurement(value: unknown): string[] {
       : []),
     ...optionalNumber(value.cdp_timeout_ms, "measurement.cdp_timeout_ms"),
     ...optionalStringArray(value.electron_sidecar_commands, "measurement.electron_sidecar_commands"),
+    ...validateUiTraceOptions(value.ui_trace, value.workload),
+    ...validateRuntimeTraceOptions(value.runtime_trace),
+    ...validateResourceProfileOptions(value.resource_profile),
     ...optionalNumber(value.file_count, "measurement.file_count"),
     ...optionalNumber(value.file_size_kb, "measurement.file_size_kb"),
+  ]
+}
+
+function validateResourceProfileOptions(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!isRecord(value)) return ["measurement.resource_profile must be an object"]
+  return [
+    ...unsupportedFields(value, RESOURCE_PROFILE_FIELDS, "measurement.resource_profile"),
+    ...(typeof value.id === "string" && isRunnerResourceProfileId(value.id)
+      ? []
+      : [`measurement.resource_profile.id must be one of ${runnerResourceProfileIds.join(", ")}`]),
+    ...validateResourceProfileConstraints(value.constraints),
+  ]
+}
+
+function validateResourceProfileConstraints(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!isRecord(value)) return ["measurement.resource_profile.constraints must be an object"]
+  return [
+    ...unsupportedFields(value, RESOURCE_PROFILE_CONSTRAINT_FIELDS, "measurement.resource_profile.constraints"),
+    ...optionalNumber(value.cpu_count, "measurement.resource_profile.constraints.cpu_count"),
+    ...optionalNumber(value.memory_mb, "measurement.resource_profile.constraints.memory_mb"),
+    ...optionalNumber(value.cpu_throttle, "measurement.resource_profile.constraints.cpu_throttle"),
+    ...optionalNumber(value.synthetic_file_count, "measurement.resource_profile.constraints.synthetic_file_count"),
+    ...optionalNumber(value.synthetic_file_size_kb, "measurement.resource_profile.constraints.synthetic_file_size_kb"),
+    ...optionalBoolean(value.cold_cache, "measurement.resource_profile.constraints.cold_cache"),
+  ]
+}
+
+function validateRuntimeTraceOptions(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!isRecord(value)) return ["measurement.runtime_trace must be an object"]
+  return [
+    ...unsupportedFields(value, RUNTIME_TRACE_FIELDS, "measurement.runtime_trace"),
+    ...optionalKnownStringArray(value.pack_ids, "measurement.runtime_trace.pack_ids", RUNTIME_TRACE_PACK_IDS),
+    ...optionalStringArray(value.symptoms, "measurement.runtime_trace.symptoms"),
+  ]
+}
+
+function validateUiTraceOptions(value: unknown, workload: unknown): string[] {
+  if (value === undefined) return []
+  if (workload !== "ui-trace") return ["measurement.ui_trace requires measurement.workload ui-trace"]
+  if (!isRecord(value)) return ["measurement.ui_trace must be an object"]
+  return [
+    ...unsupportedFields(value, UI_TRACE_FIELDS, "measurement.ui_trace"),
+    ...optionalOneOf(value.control, "measurement.ui_trace.control", UI_TRACE_CONTROLS),
+    ...optionalKnownStringArray(value.trace_levels, "measurement.ui_trace.trace_levels", UI_TRACE_LEVELS),
+    ...optionalKnownStringArray(value.scenarios, "measurement.ui_trace.scenarios", UI_TRACE_SCENARIOS),
+    ...optionalNumber(value.scenario_budget_ms, "measurement.ui_trace.scenario_budget_ms"),
   ]
 }
 
@@ -275,6 +465,12 @@ function optionalString(value: unknown, path: string) {
   return value === undefined || typeof value === "string" ? [] : [`${path} must be a string`]
 }
 
+function optionalMetadataId(value: unknown, path: string) {
+  if (value === undefined) return []
+  if (typeof value !== "string" || value.length === 0) return [`${path} must be a non-empty string`]
+  return /^[a-zA-Z0-9_.:-]+$/.test(value) ? [] : [`${path} must be a metadata-safe id`]
+}
+
 function optionalBoolean(value: unknown, path: string) {
   return value === undefined || typeof value === "boolean" ? [] : [`${path} must be a boolean`]
 }
@@ -294,6 +490,10 @@ function optionalStringArray(value: unknown, path: string) {
   return value === undefined ? [] : stringArray(value, path)
 }
 
+function optionalArray(value: unknown, path: string) {
+  return value === undefined || Array.isArray(value) ? [] : [`${path} must be an array`]
+}
+
 function nonEmptyArray(value: unknown, path: string) {
   return Array.isArray(value) && value.length > 0 ? [] : [`${path} must not be empty`]
 }
@@ -305,6 +505,18 @@ function stringRecord(value: unknown, path: string) {
 
 function oneOf(value: unknown, path: string, options: string[]) {
   return typeof value === "string" && options.includes(value) ? [] : [`${path} must be one of ${options.join(", ")}`]
+}
+
+function optionalOneOf(value: unknown, path: string, options: string[]) {
+  return value === undefined ? [] : oneOf(value, path, options)
+}
+
+function optionalKnownStringArray(value: unknown, path: string, options: string[]) {
+  if (value === undefined) return []
+  const violations = stringArray(value, path)
+  if (violations.length > 0 || !Array.isArray(value)) return violations
+  const unknown = value.filter((entry) => typeof entry === "string" && !options.includes(entry))
+  return unknown.length === 0 ? [] : [`${path} must contain only ${options.join(", ")}`]
 }
 
 function pathContains(rootPath: string, targetPath: string) {

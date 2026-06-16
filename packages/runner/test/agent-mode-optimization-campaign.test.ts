@@ -5,6 +5,7 @@ import {
   planWholeAppProfileCampaign,
   planOptimizationCampaign,
 } from "../src/modules/agent-mode/PublicAPI/index.ts"
+import { parseTargetAppConfig } from "../src/contracts/index.ts"
 
 describe("agent optimization campaign planning", () => {
   test("accepts arbitrary application kinds through explicit entrypoint boundaries", () => {
@@ -709,6 +710,7 @@ describe("agent optimization campaign planning", () => {
         "agent-plan-next-artifact-read",
         "agent-call-tools-artifact-read",
         "agent-adapter-scorecard-artifact-read",
+        "package-dev",
         "package-test",
         "package-test-agent-mode",
         "package-test-cli",
@@ -718,14 +720,27 @@ describe("agent optimization campaign planning", () => {
     expect(selectedSurfaceIds.includes("package-script:test")).toBe(true)
     expect(selectedSurfaceIds.includes("package-script:test:agent-mode")).toBe(true)
     expect(selectedSurfaceIds.includes("package-script:verify")).toBe(true)
+    expect(selectedSurfaceIds.includes("package-script:dev")).toBe(true)
     expect(ledger.schema_version).toBe(1)
     expect(ledger.status).toBe("plan-only")
-    expect(discoveredSurface("package-script:dev")).toEqual({
+    expect(ledger.trace_strategy).toMatchObject({
+      schema_version: 1,
+      status: "plan-only",
+      lanes: expect.arrayContaining([
+        expect.objectContaining({ lane: "startup", workload: "startup-trace" }),
+        expect.objectContaining({ lane: "cli", workload: "cli-trace" }),
+        expect.objectContaining({ lane: "ipc", workload: "ipc-trace" }),
+        expect.objectContaining({ lane: "agent-loop", workload: "agent-loop-trace" }),
+        expect.objectContaining({ lane: "io-artifact", workload: "io-artifact-trace" }),
+      ]),
+    })
+    expect(discoveredSurface("package-script:dev")).toMatchObject({
       id: "package-script:dev",
       kind: "package-script",
       source: "package.json",
       name: "dev",
       command: "bun run dev",
+      surface_category: "runtime",
     })
     expect(discoveredSurface("agent-command:agent readiness").kind).toBe("agent-command")
     expect(discoveredSurface("agent-command:agent readiness").source).toBe("request.agent_commands")
@@ -733,9 +748,7 @@ describe("agent optimization campaign planning", () => {
       workflow_id: "package-verify",
       coverage: "planned-measurement",
     })
-    expect(skippedSurface("package-script:dev").reason).toBe(
-      "package script name is not mapped to a profiling lane yet",
-    )
+    expect(skippedSurface("package-script:dev")).toBeUndefined()
     expect(blindSpot("runtime-source-coverage").status).toBe("not-measured")
 
     expect(plan).toMatchObject({
@@ -800,6 +813,14 @@ describe("agent optimization campaign planning", () => {
     expect(plan.target_configs.find((item: any) => item.workflow_id === "agent-readiness-cold-start")).toMatchObject({
       workflow_id: "agent-readiness-cold-start",
       target_config: {
+        agent_workflow_id: "agent-readiness-cold-start",
+        coverage_ledger: expect.objectContaining({
+          schema_version: 1,
+          selected_workloads: expect.arrayContaining([
+            expect.objectContaining({ workflow_id: "agent-readiness-cold-start" }),
+            expect.objectContaining({ workflow_id: "package-verify" }),
+          ]),
+        }),
         target: {
           id: "performance-lab-agent-readiness-cold-start",
           kind: "self-profile",
@@ -808,7 +829,7 @@ describe("agent optimization campaign planning", () => {
           cwd: "C:/repo/performance-lab",
         },
         measurement: {
-          workload: "electron-pressure",
+          workload: "startup-trace",
           mode: "combined",
           duration_ms: 60000,
           cache_mode: "off",
@@ -832,6 +853,9 @@ describe("agent optimization campaign planning", () => {
           args: ["run", "verify"],
           cwd: "C:/repo/performance-lab",
         },
+        measurement: {
+          workload: "cli-trace",
+        },
       },
     })
     expect(plan.target_configs.some((item: any) => item.workflow_id === "agent-orient-artifact-read")).toBe(false)
@@ -840,6 +864,965 @@ describe("agent optimization campaign planning", () => {
         workflow_id: "agent-orient-artifact-read",
         reason: "requires a completed run output directory",
       }),
+    )
+  })
+
+  test("expands runnable workflows across requested resource profiles", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      repo: {
+        root: "C:/repo/opencode",
+        allowed_paths: ["packages"],
+      },
+      output_root: "C:/repo/performance-lab-runs/opencode",
+      resource_profiles: ["native-host", "low-spec-2c-8gb", "ui-cpu-4x"],
+      package_json: {
+        name: "opencode",
+        scripts: {
+          dev: "bun run packages/web/dev.ts",
+          verify: "bun run verify",
+        },
+        dependencies: {
+          react: "^19.0.0",
+        },
+      },
+    }) as any
+
+    expect(plan.execution_strategy.resource_profiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "native-host",
+          enforcement: "baseline",
+        }),
+        expect.objectContaining({
+          id: "low-spec-2c-8gb",
+          constraints: expect.objectContaining({ cpu_count: 2, memory_mb: 8192 }),
+        }),
+        expect.objectContaining({
+          id: "ui-cpu-4x",
+          constraints: expect.objectContaining({ cpu_throttle: 4 }),
+        }),
+      ]),
+    )
+    expect(plan.coverage_ledger.resource_profile_matrix).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          profile_id: "low-spec-2c-8gb",
+          status: "requested",
+          best_hard_limit_environment: "docker-linux",
+        }),
+        expect.objectContaining({
+          profile_id: "ui-cpu-4x",
+          status: "requested",
+          best_hard_limit_environment: "browser-cdp-or-electron-cdp",
+        }),
+      ]),
+    )
+
+    const lowSpecDev = plan.target_configs.find(
+      (item: any) => item.workflow_id === "package-dev" && item.resource_profile_id === "low-spec-2c-8gb",
+    )
+    const lowSpecDevTargetConfig = structuredClone(lowSpecDev.target_config)
+    expect(() => parseTargetAppConfig(lowSpecDevTargetConfig)).not.toThrow()
+    expect(lowSpecDevTargetConfig.measurement.resource_profile).not.toHaveProperty("title")
+    expect(lowSpecDev).toMatchObject({
+      target_config_id: "package-dev@low-spec-2c-8gb",
+      resource_profile_id: "low-spec-2c-8gb",
+      target_config: {
+        target: {
+          id: "opencode-package-dev-low-spec-2c-8gb",
+        },
+        measurement: {
+          output_root: expect.stringContaining("low-spec-2c-8gb"),
+          resource_profile: {
+            id: "low-spec-2c-8gb",
+            constraints: {
+              cpu_count: 2,
+              memory_mb: 8192,
+            },
+          },
+        },
+      },
+    })
+
+    const nativeVerify = plan.target_configs.find(
+      (item: any) => item.workflow_id === "package-verify" && item.resource_profile_id === "native-host",
+    )
+    expect(nativeVerify).toMatchObject({
+      target_config_id: "package-verify@native-host",
+      target_config: {
+        measurement: {
+          resource_profile: {
+            id: "native-host",
+            constraints: {},
+          },
+        },
+      },
+    })
+  })
+
+  test("uses the workflow command as target verification when no verify script exists", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      repo: {
+        root: "C:/repo/opencode",
+        allowed_paths: ["packages/opencode", "packages/core"],
+      },
+      output_root: "C:/repo/performance-lab-runs/opencode",
+      package_manager: "bun",
+      package_json: {
+        name: "opencode",
+        scripts: {
+          lint: "oxlint",
+          typecheck: "bun turbo typecheck",
+        },
+      },
+    }) as any
+
+    expect(plan.workflow_matrix.map((workflow: any) => workflow.id)).toEqual(["package-lint", "package-typecheck"])
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "package-lint")).toMatchObject({
+      target_config: {
+        improvement_scope: {
+          required_tests: ["bun run lint"],
+          verification: { command: "bun run lint" },
+        },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "package-typecheck")).toMatchObject({
+      target_config: {
+        improvement_scope: {
+          required_tests: ["bun run typecheck"],
+          verification: { command: "bun run typecheck" },
+        },
+      },
+    })
+  })
+
+  test("discovers workspace app surfaces and platform package lanes for adaptive campaigns", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      application: {
+        id: "opencode",
+        kind: "cli-developer-tool",
+      },
+      repo: {
+        root: "C:/repo/opencode",
+        allowed_paths: ["packages/opencode", "packages/desktop", "packages/app", "packages/web"],
+      },
+      output_root: "C:/repo/performance-lab-runs/opencode",
+      package_manager: "bun",
+      package_json: {
+        name: "opencode",
+        scripts: {
+          dev: "bun run --cwd packages/opencode --conditions=browser src/index.ts",
+          "dev:desktop": "bun --cwd packages/desktop dev",
+          "dev:web": "bun --cwd packages/app dev",
+          lint: "oxlint",
+          typecheck: "bun turbo typecheck",
+          test: "echo 'do not run tests from root' && exit 1",
+        },
+      },
+      workspace_packages: [
+        {
+          path: "packages/opencode",
+          name: "opencode",
+          scripts: {
+            dev: "bun run --conditions=browser ./src/index.ts",
+            typecheck: "tsgo --noEmit",
+            test: "bun test --timeout 30000 --only-failures",
+          },
+        },
+        {
+          path: "packages/desktop",
+          name: "@opencode-ai/desktop",
+          scripts: {
+            dev: "electron-vite dev",
+            "package:mac": "electron-builder --mac --config electron-builder.config.ts",
+            "package:win": "electron-builder --win --config electron-builder.config.ts",
+            "package:linux": "electron-builder --linux --config electron-builder.config.ts",
+            typecheck: "tsgo -b",
+          },
+        },
+        {
+          path: "packages/app",
+          name: "@opencode-ai/app",
+          scripts: {
+            dev: "vite",
+            "dev:remote": "bun sst shell --stage=dev bun dev",
+            build: "vite build",
+            "test:e2e": "playwright test",
+            "test:e2e:report": "playwright show-report e2e/playwright-report",
+            "test:e2e:ui": "playwright test --ui",
+            "test:unit:watch": "bun test --watch --preload ./happydom.ts ./src",
+            typecheck: "tsgo -b",
+          },
+        },
+        {
+          path: "packages/web",
+          name: "@opencode-ai/web",
+          scripts: {
+            dev: "astro dev",
+            build: "astro build",
+          },
+        },
+      ],
+    }) as any
+
+    const workflowIds = plan.workflow_matrix.map((workflow: any) => workflow.id)
+    expect(workflowIds).toEqual(
+      expect.arrayContaining([
+        "package-dev",
+        "package-dev-desktop",
+        "package-dev-web",
+        "package-lint",
+        "package-typecheck",
+        "workspace-opencode-dev",
+        "workspace-opencode-test",
+        "workspace-opencode-typecheck",
+        "workspace-opencode-ai-desktop-dev",
+        "workspace-opencode-ai-desktop-package-mac",
+        "workspace-opencode-ai-desktop-package-win",
+        "workspace-opencode-ai-desktop-package-linux",
+        "workspace-opencode-ai-app-dev",
+        "workspace-opencode-ai-app-dev-remote",
+        "workspace-opencode-ai-app-build",
+        "workspace-opencode-ai-app-test-e2e",
+        "workspace-opencode-ai-app-test-e2e-report",
+        "workspace-opencode-ai-app-test-e2e-ui",
+        "workspace-opencode-ai-app-test-unit-watch",
+        "workspace-opencode-ai-web-dev",
+        "workspace-opencode-ai-web-build",
+      ]),
+    )
+    expect(workflowIds).not.toContain("package-test")
+
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-opencode-ai-app-dev")).toMatchObject({
+      target_config: {
+        target: {
+          command: "bun",
+          args: ["run", "dev"],
+          cwd: "C:\\repo\\opencode\\packages\\app",
+        },
+        improvement_scope: {
+          verification: { command: "bun run dev" },
+        },
+      },
+    })
+    expect(
+      plan.target_configs.some((item: any) => item.workflow_id === "workspace-opencode-ai-app-dev-remote"),
+    ).toBe(false)
+    expect(
+      plan.target_configs.some((item: any) => item.workflow_id === "workspace-opencode-ai-app-test-e2e-ui"),
+    ).toBe(false)
+    expect(
+      plan.target_configs.some((item: any) => item.workflow_id === "workspace-opencode-ai-app-test-unit-watch"),
+    ).toBe(false)
+    expect(plan.deferred_workflows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          workflow_id: "workspace-opencode-ai-app-dev-remote",
+          reason: "requires cloud credentials or remote environment context",
+        }),
+        expect.objectContaining({
+          workflow_id: "workspace-opencode-ai-app-test-e2e-ui",
+          reason: "interactive, watch, or report-only script requires an explicit harness adapter",
+        }),
+      ]),
+    )
+
+    const ledger = plan.coverage_ledger
+    expect(ledger.discovered_surfaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "workspace-package:packages/desktop#package:win",
+          kind: "workspace-package-script",
+          package_path: "packages/desktop",
+          platform: "windows",
+        }),
+        expect.objectContaining({
+          id: "workspace-package:packages/app#dev",
+          kind: "workspace-package-script",
+          package_path: "packages/app",
+          surface_category: "runtime",
+        }),
+      ]),
+    )
+    expect(ledger.skipped_surfaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          surface_id: "package-script:test",
+          reason: "package script command is a declared non-runner sentinel",
+        }),
+      ]),
+    )
+    expect(ledger.platform_matrix).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ platform: "macos", workflow_id: "workspace-opencode-ai-desktop-package-mac" }),
+        expect.objectContaining({ platform: "windows", workflow_id: "workspace-opencode-ai-desktop-package-win" }),
+        expect.objectContaining({ platform: "linux", workflow_id: "workspace-opencode-ai-desktop-package-linux" }),
+      ]),
+    )
+  })
+
+  test("adds a generic UI trace strategy for any discovered UI surface", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      application: {
+        id: "mixed-ui",
+        kind: "custom",
+      },
+      repo: {
+        root: "C:/repo/mixed-ui",
+        allowed_paths: ["apps", "packages"],
+      },
+      output_root: "C:/repo/performance-lab-runs/mixed-ui",
+      package_manager: "bun",
+      workspace_packages: [
+        {
+          path: "apps/web",
+          name: "@example/web",
+          scripts: {
+            dev: "vite --host 127.0.0.1",
+            "test:e2e": "playwright test",
+          },
+          dependencies: {
+            react: "^19.0.0",
+            vite: "^7.0.0",
+          },
+        },
+        {
+          path: "apps/desktop",
+          name: "@example/desktop",
+          scripts: {
+            dev: "electron-vite dev",
+            preview: "electron-vite preview",
+          },
+          devDependencies: {
+            electron: "^42.0.0",
+            "electron-vite": "^5.0.0",
+          },
+        },
+        {
+          path: "apps/native",
+          name: "@example/native",
+          scripts: {
+            ios: "expo run:ios",
+          },
+          dependencies: {
+            "react-native": "^0.82.0",
+            expo: "^54.0.0",
+          },
+        },
+      ],
+    }) as any
+
+    expect(plan.coverage_ledger.ui_trace_strategy).toMatchObject({
+      schema_version: 1,
+      status: "plan-only",
+      discovery_method: "generic-source-and-runtime-signals",
+      safety: {
+        target_execution: false,
+        provider_execution: false,
+        repair_execution: false,
+        telemetry_export: false,
+      },
+      agent_loop: [
+        "discover-ui-surfaces",
+        "start-explicit-target",
+        "attach-local-ui-control",
+        "map-interactive-views",
+        "synthesize-safe-scenarios",
+        "record-trace",
+        "score-hot-paths",
+        "drill-down-stable-findings",
+      ],
+      default_metrics: expect.arrayContaining([
+        "frame_time_ms",
+        "long_tasks",
+        "interaction_latency_ms",
+        "layout_paint_time_ms",
+        "renderer_js_heap_bytes",
+      ]),
+    })
+    expect(plan.coverage_ledger.ui_trace_strategy.candidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          surface_id: "source-package:apps/web",
+          surface_families: expect.arrayContaining(["web"]),
+          control_surfaces: expect.arrayContaining(["browser-cdp"]),
+          exploration_hints: expect.arrayContaining(["discover routes and navigable views"]),
+        }),
+        expect.objectContaining({
+          surface_id: "source-package:apps/desktop",
+          surface_families: expect.arrayContaining(["desktop"]),
+          control_surfaces: expect.arrayContaining(["electron-cdp"]),
+          exploration_hints: expect.arrayContaining(["attach to renderer targets after startup"]),
+        }),
+        expect.objectContaining({
+          surface_id: "source-package:apps/native",
+          surface_families: expect.arrayContaining(["mobile"]),
+          control_surfaces: expect.arrayContaining(["device-or-emulator-harness"]),
+          constraints: expect.arrayContaining(["requires explicit available mobile runtime"]),
+        }),
+      ]),
+    )
+    expect(plan.coverage_ledger.ui_trace_strategy.trace_levels).toEqual([
+      expect.objectContaining({ level: "smoke", purpose: "prove the UI launches and exposes inspectable views" }),
+      expect.objectContaining({ level: "interaction", purpose: "measure common user actions discovered from the UI" }),
+      expect.objectContaining({ level: "hot-path", purpose: "stress repeated render, scroll, input, and append flows" }),
+    ])
+    expect(plan.coverage_ledger.blind_spots).toContainEqual(
+      expect.objectContaining({
+        id: "ui-interaction-coverage",
+        status: "not-measured",
+      }),
+    )
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-web-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "ui-trace",
+          serve_start_timeout_ms: 120_000,
+          ui_trace: {
+            control: "browser-cdp",
+            trace_levels: ["smoke", "interaction"],
+            scenarios: ["discover", "idle", "scroll"],
+          },
+        },
+      },
+    })
+    const desktopTargetConfig = plan.target_configs.find(
+      (item: any) => item.workflow_id === "workspace-example-desktop-dev",
+    )?.target_config
+    expect(desktopTargetConfig?.target.args).toContain("--remoteDebuggingPort")
+    expect(desktopTargetConfig?.target.args).toContain("9222")
+    expect(desktopTargetConfig).toMatchObject({
+      measurement: {
+        workload: "ui-trace",
+        serve_start_timeout_ms: 120_000,
+        cdp_metrics: true,
+        cdp_endpoint: "http://127.0.0.1:9222",
+        ui_trace: {
+          control: "electron-cdp",
+          trace_levels: ["smoke", "interaction"],
+          scenarios: ["discover", "idle", "scroll"],
+        },
+      },
+    })
+    const desktopPreviewTargetConfig = plan.target_configs.find(
+      (item: any) => item.workflow_id === "workspace-example-desktop-preview",
+    )?.target_config
+    expect(desktopPreviewTargetConfig?.target.args.slice(-3)).toEqual(["--", "--", "--remote-debugging-port=9222"])
+    expect(desktopPreviewTargetConfig?.target.args).not.toContain("--remoteDebuggingPort")
+  })
+
+  test("routes non-UI runtime surfaces to executable trace workloads", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      application: {
+        id: "mixed-runtime",
+        kind: "custom",
+      },
+      repo: {
+        root: "C:/repo/mixed-runtime",
+        allowed_paths: ["packages"],
+      },
+      output_root: "C:/repo/performance-lab-runs/mixed-runtime",
+      package_manager: "bun",
+      workspace_packages: [
+        {
+          path: "packages/api",
+          name: "@example/api",
+          scripts: {
+            dev: "hono dev",
+          },
+          dependencies: {
+            hono: "^4.0.0",
+          },
+        },
+        {
+          path: "packages/tui",
+          name: "@example/tui",
+          scripts: {
+            dev: "bun run src/tui.ts",
+          },
+          dependencies: {
+            ink: "^6.0.0",
+            "node-pty": "^1.0.0",
+          },
+        },
+        {
+          path: "packages/cli",
+          name: "@example/cli",
+          scripts: {
+            test: "bun run cli --help",
+          },
+          bin: {
+            example: "./src/index.ts",
+          },
+        },
+      ],
+    }) as any
+
+    expect(plan.coverage_ledger.trace_strategy.lanes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          lane: "server",
+          workload: "server-trace",
+          candidates: expect.arrayContaining([expect.objectContaining({ workflow_ids: ["workspace-example-api-dev"] })]),
+        }),
+        expect.objectContaining({
+          lane: "tui",
+          workload: "tui-trace",
+          candidates: expect.arrayContaining([expect.objectContaining({ workflow_ids: ["workspace-example-tui-dev"] })]),
+        }),
+        expect.objectContaining({
+          lane: "cli",
+          workload: "cli-trace",
+          candidates: expect.arrayContaining([
+            expect.objectContaining({ workflow_ids: expect.arrayContaining(["workspace-example-cli-test"]) }),
+          ]),
+        }),
+      ]),
+    )
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-api-dev")).toMatchObject({
+      target_config: { measurement: { workload: "server-trace" } },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-tui-dev")).toMatchObject({
+      target_config: { measurement: { workload: "tui-trace" } },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-cli-test")).toMatchObject({
+      target_config: { measurement: { workload: "cli-trace" } },
+    })
+  })
+
+  test("adds causal drilldown packs and symptom-to-probe expansion for predicted hotspots", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      application: {
+        id: "developer-tool",
+        kind: "agentic-developer-tool",
+      },
+      repo: {
+        root: "C:/repo/developer-tool",
+        allowed_paths: ["packages"],
+      },
+      output_root: "C:/repo/performance-lab-runs/developer-tool",
+      package_manager: "bun",
+      workspace_packages: [
+        {
+          path: "packages/desktop",
+          name: "@example/desktop",
+          scripts: { dev: "electron-vite dev" },
+          dependencies: { "solid-js": "^2.0.0" },
+          devDependencies: { electron: "^42.0.0", "electron-vite": "^5.0.0" },
+        },
+        {
+          path: "packages/server",
+          name: "@example/server",
+          scripts: { dev: "hono dev" },
+          dependencies: {
+            hono: "^4.0.0",
+            "@modelcontextprotocol/sdk": "^1.0.0",
+            "better-sqlite3": "^12.0.0",
+          },
+        },
+        {
+          path: "packages/tui",
+          name: "@example/tui",
+          scripts: { dev: "bun run src/tui.ts" },
+          dependencies: { ink: "^6.0.0", "node-pty": "^1.0.0" },
+        },
+        {
+          path: "packages/cli",
+          name: "@example/cli",
+          scripts: {
+            start: "bun run src/index.ts",
+            test: "bun run src/index.ts --help",
+          },
+          bin: { example: "./src/index.ts" },
+        },
+      ],
+    }) as any
+
+    expect(plan.coverage_ledger.trace_strategy.causal_drilldown).toMatchObject({
+      schema_version: 1,
+      status: "plan-only",
+      packs: expect.arrayContaining([
+        expect.objectContaining({ id: "process-tree" }),
+        expect.objectContaining({ id: "session-growth" }),
+        expect.objectContaining({ id: "sse-event-backpressure" }),
+        expect.objectContaining({ id: "large-repo-io-snapshot" }),
+        expect.objectContaining({ id: "renderer-ui-streaming" }),
+        expect.objectContaining({ id: "tui-input-render" }),
+        expect.objectContaining({ id: "startup-import" }),
+        expect.objectContaining({ id: "sqlite-storage" }),
+      ]),
+      symptom_router: expect.arrayContaining([
+        expect.objectContaining({
+          symptom: "memory-growth",
+          pack_ids: expect.arrayContaining(["process-tree", "session-growth", "sse-event-backpressure", "sqlite-storage"]),
+        }),
+        expect.objectContaining({
+          symptom: "large-repo-lag",
+          pack_ids: expect.arrayContaining(["large-repo-io-snapshot", "sqlite-storage", "renderer-ui-streaming"]),
+        }),
+      ]),
+      research_basis: expect.arrayContaining([
+        expect.objectContaining({ id: "opentelemetry-process-runtime-metrics" }),
+        expect.objectContaining({ id: "chrome-devtools-protocol-tracing" }),
+        expect.objectContaining({ id: "sqlite-explain-query-plan" }),
+        expect.objectContaining({ id: "html-eventsource-sse" }),
+      ]),
+    })
+    expect(
+      plan.coverage_ledger.trace_strategy.lanes.find((lane: any) => lane.lane === "server").causal_packs,
+    ).toEqual(expect.arrayContaining(["process-tree", "sse-event-backpressure", "sqlite-storage"]))
+    expect(
+      plan.coverage_ledger.trace_strategy.lanes.find((lane: any) => lane.lane === "ui").causal_packs,
+    ).toEqual(expect.arrayContaining(["renderer-ui-streaming", "process-tree"]))
+
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-server-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "server-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["process-tree", "sse-event-backpressure", "sqlite-storage"]),
+            symptoms: expect.arrayContaining(["memory-growth", "stream-backpressure"]),
+          },
+        },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-desktop-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "ui-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["renderer-ui-streaming", "process-tree", "large-repo-io-snapshot"]),
+            symptoms: expect.arrayContaining(["ui-freeze", "large-repo-lag"]),
+          },
+        },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-tui-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "tui-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["tui-input-render", "session-growth"]),
+            symptoms: expect.arrayContaining(["input-latency", "memory-growth"]),
+          },
+        },
+      },
+    })
+  })
+
+  test("adds deeper trace packs across UI, server, CLI, build tooling, and platform-sensitive workflows", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      application: {
+        id: "mixed-deep-trace",
+        kind: "custom",
+      },
+      repo: {
+        root: "C:/repo/mixed-deep-trace",
+        allowed_paths: ["packages", "apps"],
+      },
+      output_root: "C:/repo/performance-lab-runs/mixed-deep-trace",
+      package_manager: "bun",
+      package_json: {
+        name: "mixed-deep-trace",
+        scripts: {
+          lint: "oxlint",
+          typecheck: "tsgo --noEmit",
+          build: "vite build",
+        },
+        devDependencies: {
+          typescript: "^5.9.0",
+          vite: "^7.0.0",
+        },
+      },
+      workspace_packages: [
+        {
+          path: "apps/web",
+          name: "@example/web",
+          scripts: { dev: "vite --host 127.0.0.1" },
+          dependencies: { react: "^19.0.0" },
+          devDependencies: { vite: "^7.0.0" },
+        },
+        {
+          path: "apps/desktop",
+          name: "@example/desktop",
+          scripts: { dev: "electron-vite dev" },
+          dependencies: { "solid-js": "^2.0.0" },
+          devDependencies: { electron: "^42.0.0", "electron-vite": "^5.0.0" },
+        },
+        {
+          path: "packages/server",
+          name: "@example/server",
+          scripts: { dev: "hono dev" },
+          dependencies: { hono: "^4.0.0" },
+        },
+      ],
+    }) as any
+
+    const causal = plan.coverage_ledger.trace_strategy.causal_drilldown
+    expect(causal.packs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "ui-renderer-trace" }),
+        expect.objectContaining({ id: "memory-forensics" }),
+        expect.objectContaining({ id: "cpu-profile" }),
+        expect.objectContaining({ id: "server-cli-runtime" }),
+        expect.objectContaining({ id: "build-tooling-trace" }),
+        expect.objectContaining({ id: "platform-profiler" }),
+      ]),
+    )
+    expect(causal.symptom_router).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ symptom: "renderer-jank", pack_ids: expect.arrayContaining(["ui-renderer-trace"]) }),
+        expect.objectContaining({ symptom: "heap-retention", pack_ids: expect.arrayContaining(["memory-forensics"]) }),
+        expect.objectContaining({ symptom: "hot-cpu-path", pack_ids: expect.arrayContaining(["cpu-profile"]) }),
+        expect.objectContaining({
+          symptom: "build-tooling-latency",
+          pack_ids: expect.arrayContaining(["build-tooling-trace"]),
+        }),
+        expect.objectContaining({ symptom: "platform-regression", pack_ids: expect.arrayContaining(["platform-profiler"]) }),
+      ]),
+    )
+
+    expect(plan.coverage_ledger.trace_strategy.lanes.find((lane: any) => lane.lane === "ui").causal_packs).toEqual(
+      expect.arrayContaining(["ui-renderer-trace", "memory-forensics", "cpu-profile", "platform-profiler"]),
+    )
+    expect(plan.coverage_ledger.trace_strategy.lanes.find((lane: any) => lane.lane === "server").causal_packs).toEqual(
+      expect.arrayContaining(["server-cli-runtime", "memory-forensics", "cpu-profile", "platform-profiler"]),
+    )
+    expect(plan.coverage_ledger.trace_strategy.lanes.find((lane: any) => lane.lane === "cli").causal_packs).toEqual(
+      expect.arrayContaining(["server-cli-runtime", "build-tooling-trace", "cpu-profile", "platform-profiler"]),
+    )
+
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-web-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "ui-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["ui-renderer-trace", "memory-forensics", "cpu-profile", "platform-profiler"]),
+            symptoms: expect.arrayContaining(["renderer-jank", "heap-retention", "hot-cpu-path"]),
+          },
+        },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-server-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "server-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["server-cli-runtime", "memory-forensics", "cpu-profile", "platform-profiler"]),
+            symptoms: expect.arrayContaining(["server-cli-latency", "heap-retention", "hot-cpu-path"]),
+          },
+        },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "package-typecheck")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "cli-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["build-tooling-trace", "cpu-profile", "platform-profiler"]),
+            symptoms: expect.arrayContaining(["build-tooling-latency", "hot-cpu-path"]),
+          },
+        },
+      },
+    })
+  })
+
+  test("runtime-app focus keeps static build tooling out of target measurements unless it runs on app startup", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      performance_focus: "runtime-app",
+      application: {
+        id: "runtime-first-app",
+        kind: "custom",
+      },
+      repo: {
+        root: "C:/repo/runtime-first-app",
+        allowed_paths: ["apps", "packages"],
+      },
+      output_root: "C:/repo/performance-lab-runs/runtime-first-app",
+      package_manager: "bun",
+      package_json: {
+        name: "runtime-first-app",
+        scripts: {
+          lint: "oxlint",
+          typecheck: "tsgo --noEmit",
+          build: "vite build",
+          verify: "bun run lint && bun run typecheck",
+        },
+        devDependencies: {
+          typescript: "^5.9.0",
+          vite: "^7.0.0",
+        },
+      },
+      workspace_packages: [
+        {
+          path: "apps/desktop",
+          name: "@example/desktop",
+          scripts: { dev: "electron-vite dev" },
+          dependencies: { "solid-js": "^2.0.0" },
+          devDependencies: { electron: "^42.0.0", "electron-vite": "^5.0.0" },
+        },
+        {
+          path: "packages/server",
+          name: "@example/server",
+          scripts: { dev: "hono dev" },
+          dependencies: { hono: "^4.0.0" },
+        },
+      ],
+    }) as any
+
+    expect(plan.workflow_matrix.find((workflow: any) => workflow.id === "package-lint")).toMatchObject({
+      runnable_without_prior_artifacts: false,
+      measurement_policy: "guard-only",
+      required_context: expect.arrayContaining([
+        "excluded from runtime-app performance focus unless the tooling runs during target startup or runtime",
+      ]),
+    })
+    expect(plan.workflow_matrix.find((workflow: any) => workflow.id === "package-typecheck")).toMatchObject({
+      runnable_without_prior_artifacts: false,
+      measurement_policy: "guard-only",
+    })
+    expect(plan.workflow_matrix.find((workflow: any) => workflow.id === "package-build")).toMatchObject({
+      runnable_without_prior_artifacts: false,
+      measurement_policy: "guard-only",
+    })
+    expect(plan.target_configs.some((item: any) => item.workflow_id === "package-lint")).toBe(false)
+    expect(plan.target_configs.some((item: any) => item.workflow_id === "package-typecheck")).toBe(false)
+    expect(plan.target_configs.some((item: any) => item.workflow_id === "package-build")).toBe(false)
+
+    expect(plan.coverage_ledger.selected_workloads).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          workflow_id: "package-typecheck",
+          coverage: "guard-only",
+          measurement_policy: "guard-only",
+        }),
+      ]),
+    )
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-desktop-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "ui-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["ui-renderer-trace", "build-tooling-trace", "cpu-profile"]),
+            symptoms: expect.arrayContaining(["renderer-jank", "build-tooling-latency"]),
+          },
+        },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id === "workspace-example-server-dev")).toMatchObject({
+      target_config: {
+        measurement: {
+          workload: "server-trace",
+          runtime_trace: {
+            pack_ids: expect.arrayContaining(["server-cli-runtime", "memory-forensics", "cpu-profile"]),
+          },
+        },
+      },
+    })
+  })
+
+  test("routes platform package lanes through available execution environments", () => {
+    const plan = planWholeAppProfileCampaign({
+      schema_version: 1,
+      application: {
+        id: "opencode",
+        kind: "cli-developer-tool",
+      },
+      repo: {
+        root: "C:/repo/opencode",
+        allowed_paths: ["packages/desktop"],
+      },
+      output_root: "C:/repo/performance-lab-runs/opencode",
+      package_manager: "bun",
+      workspace_packages: [
+        {
+          path: "packages/desktop",
+          name: "@opencode-ai/desktop",
+          scripts: {
+            "package:mac": "electron-builder --mac --config electron-builder.config.ts",
+            "package:win": "electron-builder --win --config electron-builder.config.ts",
+            "package:linux": "electron-builder --linux --config electron-builder.config.ts",
+          },
+        },
+      ],
+      environment_inventory: {
+        schema_version: 1,
+        product: "performance-lab",
+        purpose: "agent-environment-inventory",
+        generated_at: "2026-06-15T00:00:00.000Z",
+        safety: {
+          local_probe_only: true,
+          target_execution: false,
+          provider_execution: false,
+          repair_execution: false,
+          telemetry_export: false,
+        },
+        environments: [
+          { id: "windows-local", kind: "host", platform: "windows", arch: "x64", available: true },
+          { id: "docker-linux", kind: "container", platform: "linux", arch: "x86_64", available: true },
+          { id: "wsl:Ubuntu", kind: "wsl", platform: "linux", arch: "x64", available: true },
+          {
+            id: "macos",
+            kind: "remote",
+            platform: "macos",
+            available: false,
+            reason: "no local or registered macOS runner",
+          },
+        ],
+      },
+      environment_policy: {
+        platform_preferences: {
+          linux: ["wsl:Ubuntu", "docker-linux"],
+          windows: ["windows-local"],
+        },
+      },
+    }) as any
+
+    expect(plan.target_configs.find((item: any) => item.workflow_id.endsWith("package-win"))).toMatchObject({
+      target_config: {
+        execution_environment: { id: "windows-local", kind: "host", platform: "windows" },
+      },
+    })
+    expect(plan.target_configs.find((item: any) => item.workflow_id.endsWith("package-linux"))).toMatchObject({
+      target_config: {
+        execution_environment: { id: "wsl:Ubuntu", kind: "wsl", platform: "linux" },
+      },
+    })
+    expect(plan.target_configs.some((item: any) => item.workflow_id.endsWith("package-mac"))).toBe(false)
+    expect(plan.deferred_workflows).toContainEqual(
+      expect.objectContaining({
+        workflow_id: "workspace-opencode-ai-desktop-package-mac",
+        reason: "requires available macos execution environment",
+      }),
+    )
+    expect(plan.coverage_ledger.platform_matrix).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          platform: "windows",
+          workflow_id: "workspace-opencode-ai-desktop-package-win",
+          environment_id: "windows-local",
+          status: "planned-measurement",
+        }),
+        expect.objectContaining({
+          platform: "linux",
+          workflow_id: "workspace-opencode-ai-desktop-package-linux",
+          environment_id: "wsl:Ubuntu",
+          status: "planned-measurement",
+        }),
+        expect.objectContaining({
+          platform: "macos",
+          workflow_id: "workspace-opencode-ai-desktop-package-mac",
+          status: "unavailable",
+        }),
+      ]),
     )
   })
 })

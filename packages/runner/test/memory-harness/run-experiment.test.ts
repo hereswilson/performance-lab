@@ -80,6 +80,61 @@ describe("memory harness run experiment", () => {
     }
   })
 
+  test("records diagnostic findings for slow runtime trace spans", async () => {
+    const root = await mkdtemp(join(tmpdir(), "memory-harness-test-"))
+    const repo = join(root, "repo")
+    await mkdir(repo, { recursive: true })
+    await writeFile(join(repo, "README.md"), "test")
+
+    const artifacts = createMemoryArtifactStore()
+
+    try {
+      await runExperiment({
+        config: { ...defaultConfig(), workload: "cli-trace", mode: "speed", repo_dir: repo, output_root: root },
+        workload: {
+          name: "cli-trace",
+          prepare: async () => {},
+          execute: async (ctx) => {
+            await ctx.artifact_store.appendMeasurement({
+              time: new Date().toISOString(),
+              label: "cli-trace.command",
+              duration_ms: 1_750,
+            })
+          },
+        },
+        process_runner: createNoopProcessRunner(),
+        memory_sampler: createStaticMemorySampler(),
+        create_artifact_store: () => artifacts,
+        opencode: createNoopOpencodeDriver(),
+      })
+
+      expect(artifacts.summary?.findings).toContainEqual(
+        expect.objectContaining({
+          id: "speed.trace-span-slow",
+          severity: "warning",
+          evidence: expect.objectContaining({ label: "cli-trace.command", duration_ms: 1750 }),
+        }),
+      )
+      expect(artifacts.evidence).toEqual([
+        expect.objectContaining({
+          finding_id: "speed.trace-span-slow",
+          measured_facts: expect.arrayContaining([
+            expect.objectContaining({ metric: "duration_ms", after: 1750, unit: "ms" }),
+          ]),
+        }),
+      ])
+      expect(artifacts.agentTasks).toEqual([
+        expect.objectContaining({
+          finding_id: "speed.trace-span-slow",
+          verification_workload: "cli-trace",
+          success_threshold: { metric: "duration_ms", max: 1400 },
+        }),
+      ])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("records memory samples and measured durations for combined mode", async () => {
     const root = await mkdtemp(join(tmpdir(), "memory-harness-test-"))
     const repo = join(root, "repo")

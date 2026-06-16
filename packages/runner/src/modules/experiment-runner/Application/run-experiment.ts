@@ -244,6 +244,8 @@ export async function runExperiment(input: RunExperimentInput) {
   const resources = await artifactStore.readResources()
   const native = await artifactStore.readNative()
   const cdpMetrics = await artifactStore.readCdpMetrics()
+  const uiTrace = await readUiTraceDiagnostics(manifest.output_dir)
+  const runtimeTrace = await readRuntimeTraceDiagnostics(manifest.output_dir)
   const snapshots = await artifactStore.readSnapshots()
   const peak = samples
     .map((entry) => entry.rss_bytes)
@@ -255,7 +257,16 @@ export async function runExperiment(input: RunExperimentInput) {
       ...snapshots.flatMap((entry) => entry.files),
     ]),
   ].toSorted()
-  const findings = diagnoseRun({ config: input.config, samples, resources, native })
+  const findings = diagnoseRun({
+    config: input.config,
+    samples,
+    measurements,
+    resources,
+    native,
+    cdp_metrics: cdpMetrics,
+    ui_trace: uiTrace,
+    runtime_trace: runtimeTrace,
+  })
   const evidence = createEvidenceRecordsFromFindings({ config: input.config, findings })
   const agentTasks = createAgentTasksFromFindings({
     config: input.config,
@@ -642,6 +653,43 @@ function deferredCleanupError(failures: RunCleanupFailure[]) {
   return new Error(
     `deferred workload cleanup failed: ${failures.map((failure) => `${failure.name}: ${failure.error}`).join("; ")}`,
   )
+}
+
+async function readUiTraceDiagnostics(outputDir: string) {
+  const plan = await readOptionalJson<{ status?: string; skipped_reason?: string }>(join(outputDir, "ui-trace-plan.json"))
+  const scenarios = await readOptionalJsonl<Array<{ scenario_id?: string; target_id?: string; status?: string; error?: string }>>(
+    join(outputDir, "ui-scenarios.jsonl"),
+  )
+  if (!plan && scenarios.length === 0) return undefined
+  return { ...(plan ? { plan } : {}), scenarios }
+}
+
+async function readRuntimeTraceDiagnostics(outputDir: string) {
+  const plan = await readOptionalJson<{ workload?: string; surface?: string; status?: string; skipped_reason?: string }>(
+    join(outputDir, "runtime-trace-plan.json"),
+  )
+  const spans = await readOptionalJsonl<
+    Array<{ span_id?: string; surface?: string; status?: string; duration_ms?: number; error?: string }>
+  >(join(outputDir, "runtime-trace-spans.jsonl"))
+  if (!plan && spans.length === 0) return undefined
+  return { ...(plan ? { plan } : {}), spans }
+}
+
+async function readOptionalJson<A>(path: string): Promise<A | undefined> {
+  const file = Bun.file(path)
+  if (!(await file.exists())) return undefined
+  return (await file.json()) as A
+}
+
+async function readOptionalJsonl<A extends unknown[]>(path: string): Promise<A> {
+  const file = Bun.file(path)
+  if (!(await file.exists())) return [] as unknown as A
+  const text = await file.text()
+  return text
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as unknown) as A
 }
 
 async function readSystemMetadata(): Promise<RunManifest["system"]> {

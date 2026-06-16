@@ -45,6 +45,13 @@ export const agentCapabilityCommandRegistry = [
     description: "Print the Probe, Trace, and Repair mode capability contract for agent consumers.",
   },
   {
+    name: "agent environments",
+    argv: ["performance-lab", "agent", "environments", "--probe"],
+    mode: "read-only",
+    description:
+      "Probe local host, Docker Linux, WSL, unavailable macOS execution environments, and resource-control capabilities into an agent environment inventory without starting targets, running providers, applying repairs, exporting telemetry, or enabling autonomous repair.",
+  },
+  {
     name: "agent repair-context",
     argv: ["performance-lab", "agent", "repair-context", "<request-json-file>"],
     mode: "read-only",
@@ -79,6 +86,13 @@ export const agentCapabilityCommandRegistry = [
       "Return a concrete bounded external-agent workflow plan from the selected finding or a coverage-ledger follow-up probe, including task policy, characterization gate, provider gate, refs-first Code Mode handoff packet with agent compatibility profiles, safe local tool script, and draft attempt request templates without enabling autonomous repair.",
   },
   {
+    name: "agent drilldown-campaign",
+    argv: ["performance-lab", "agent", "drilldown-campaign", "<drilldown-request-json>"],
+    mode: "read-only",
+    description:
+      "Plan adaptive finding drilldown from completed run artifacts or a coverage summary: stabilize repeated memory/speed findings, create one-level-down zoom target configs, enrich with agent evidence/task refs when present, and keep target execution, providers, repairs, telemetry export, and autonomous repair off.",
+  },
+  {
     name: "agent improve-target",
     argv: ["performance-lab", "agent", "improve-target", "--dry-run", "<target-config-json>"],
     mode: "read-only",
@@ -111,7 +125,7 @@ export const agentCapabilityCommandRegistry = [
     argv: ["performance-lab", "agent", "plan-whole-app-campaign", "<whole-app-campaign-json>"],
     mode: "read-only",
     description:
-      "Discover package-script and explicit agent-command workflow lanes for a whole-app profiling sweep, include a coverage ledger of selected and skipped surfaces, generate explicit run-target templates and an optimization campaign request, and keep execution, providers, repairs, telemetry export, and autonomous repair off.",
+      "Discover package-script, workspace, non-exhaustive source-surface taxonomy, open capability signals, explicit agent-command workflow lanes, and opt-in resource profile matrices for a whole-app profiling sweep, include a coverage ledger of source families, selected workloads, skipped surfaces, blind spots, drilldown levels, and resource profiles, generate explicit run-target templates and an optimization campaign request, and keep execution, providers, repairs, telemetry export, and autonomous repair off.",
   },
   {
     name: "agent prepare-campaign-repair",
@@ -419,7 +433,7 @@ export function createAgentModeCapabilities(): AgentModeCapability[] {
       purpose: "Black-box measurement for target applications without requiring source code.",
       allowed_actions: ["start-explicit-targets", "run-workloads", "write-run-artifacts", "compare-measurements"],
       mutation_policy: "no-source-mutation",
-      primary_commands: ["agent improve-target", "agent run-target", "agent run-campaign"],
+      primary_commands: ["agent environments", "agent improve-target", "agent run-target", "agent run-campaign"],
       safety_notes: [
         "requires explicit target configuration before starting applications",
         "does not run providers, repairs, or telemetry export",
@@ -432,7 +446,13 @@ export function createAgentModeCapabilities(): AgentModeCapability[] {
       purpose: "Gray-box diagnosis using logs, traces, metrics, snapshots, source maps, symbols, or run artifacts.",
       allowed_actions: ["read-run-artifacts", "summarize-findings", "correlate-runtime-signals", "plan-zoom-scopes"],
       mutation_policy: "read-only",
-      primary_commands: ["agent orient", "agent summary", "agent optimize-campaign", "agent plan-whole-app-campaign"],
+      primary_commands: [
+        "agent orient",
+        "agent summary",
+        "agent drilldown-campaign",
+        "agent optimize-campaign",
+        "agent plan-whole-app-campaign",
+      ],
       safety_notes: ["review sensitive diagnostics before sharing", "does not patch source code"],
     },
     {
@@ -748,9 +768,11 @@ function guideIncludesRequiredRules(guide: string | undefined) {
       "supported read-only MCP stdio",
       "ACP bridge descriptor",
       "agent release-gate",
+      "agent environments",
       "agent improve-target",
       "agent run-target",
       "agent run-campaign",
+      "agent drilldown-campaign",
       "agent optimize-campaign",
       "agent plan-whole-app-campaign",
       "agent repair-context",

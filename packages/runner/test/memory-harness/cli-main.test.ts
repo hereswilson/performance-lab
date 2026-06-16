@@ -2239,7 +2239,7 @@ describe("memory harness CLI main", () => {
                 allowlist: ["PATH"],
               },
             },
-            measurement: { output_root: outputRoot },
+            measurement: { output_root: outputRoot, resource_profile: { id: "low-spec-2c-8gb" } },
             improvement_scope: { source_root: targetDir },
           }),
         ),
@@ -2300,6 +2300,12 @@ describe("memory harness CLI main", () => {
             "allowlist",
             "--target-env-allow",
             "PATH",
+            "--resource-profile",
+            "low-spec-2c-8gb",
+            "--limit-cpus",
+            "2",
+            "--limit-memory-mb",
+            "8192",
           ],
           expected_artifacts: expect.arrayContaining([
             "manifest.json",
@@ -2574,6 +2580,7 @@ describe("memory harness CLI main", () => {
         },
       })
       expect(plan.workflow_matrix.map((workflow: { id: string }) => workflow.id)).toEqual([
+        "package-dev",
         "package-test",
         "package-test-agent-mode",
         "package-verify",
@@ -2581,13 +2588,13 @@ describe("memory harness CLI main", () => {
       const ledger = plan.coverage_ledger
       const discoveredDev = ledger.discovered_surfaces.find((surface: any) => surface.id === "package-script:dev")
       const selectedTest = ledger.selected_workloads.find((workload: any) => workload.surface_id === "package-script:test")
-      const skippedDev = ledger.skipped_surfaces.find((surface: any) => surface.surface_id === "package-script:dev")
+      const selectedDev = ledger.selected_workloads.find((workload: any) => workload.surface_id === "package-script:dev")
       const runtimeCoverage = ledger.blind_spots.find((spot: any) => spot.id === "runtime-source-coverage")
       expect(ledger.schema_version).toBe(1)
       expect(ledger.status).toBe("plan-only")
       expect(discoveredDev.command).toBe("bun run dev")
       expect(selectedTest.workflow_id).toBe("package-test")
-      expect(skippedDev.reason).toBe("package script name is not mapped to a profiling lane yet")
+      expect(selectedDev.workflow_id).toBe("package-dev")
       expect(runtimeCoverage.follow_up).toBe(
         "run selected workloads, then compare loaded files, routes, spans, and source coverage where available",
       )
@@ -2668,6 +2675,512 @@ describe("memory harness CLI main", () => {
           }),
         }),
       )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("discovers workspace package surfaces for whole-app campaign planning", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-whole-app-workspaces-"))
+    const repoRoot = join(root, "opencode")
+    const outputRoot = join(root, "runs")
+    const requestPath = join(root, "whole-app-campaign.json")
+    const lines: string[] = []
+
+    try {
+      await mkdir(join(repoRoot, "packages", "opencode"), { recursive: true })
+      await mkdir(join(repoRoot, "packages", "desktop"), { recursive: true })
+      await mkdir(join(repoRoot, "packages", "app"), { recursive: true })
+      await writeFile(
+        join(repoRoot, "package.json"),
+        JSON.stringify({
+          name: "opencode",
+          scripts: {
+            dev: "bun run --cwd packages/opencode --conditions=browser src/index.ts",
+            "dev:desktop": "bun --cwd packages/desktop dev",
+            lint: "oxlint",
+            typecheck: "bun turbo typecheck",
+            test: "echo 'do not run tests from root' && exit 1",
+          },
+          workspaces: {
+            packages: ["packages/*"],
+          },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "opencode", "package.json"),
+        JSON.stringify({
+          name: "opencode",
+          scripts: {
+            dev: "bun run --conditions=browser ./src/index.ts",
+            typecheck: "tsgo --noEmit",
+            test: "bun test --timeout 30000 --only-failures",
+          },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "desktop", "package.json"),
+        JSON.stringify({
+          name: "@opencode-ai/desktop",
+          scripts: {
+            dev: "electron-vite dev",
+            "package:win": "electron-builder --win --config electron-builder.config.ts",
+            typecheck: "tsgo -b",
+          },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "app", "package.json"),
+        JSON.stringify({
+          name: "@opencode-ai/app",
+          scripts: {
+            dev: "vite",
+            build: "vite build",
+          },
+        }),
+      )
+      await writeFile(
+        requestPath,
+        JSON.stringify({
+          schema_version: 1,
+          repo: {
+            root: repoRoot,
+            allowed_paths: ["packages/opencode", "packages/desktop", "packages/app"],
+          },
+          output_root: outputRoot,
+        }),
+      )
+
+      await runCli(["agent", "plan-whole-app-campaign", requestPath], undefined, (line) => lines.push(line))
+
+      const plan = JSON.parse(lines.join("\n"))
+      const workflowIds = plan.workflow_matrix.map((workflow: { id: string }) => workflow.id)
+      expect(workflowIds).toEqual(
+        expect.arrayContaining([
+          "package-dev",
+          "package-dev-desktop",
+          "package-lint",
+          "package-typecheck",
+          "workspace-opencode-dev",
+          "workspace-opencode-test",
+          "workspace-opencode-typecheck",
+          "workspace-opencode-ai-desktop-dev",
+          "workspace-opencode-ai-desktop-package-win",
+          "workspace-opencode-ai-app-dev",
+          "workspace-opencode-ai-app-build",
+        ]),
+      )
+      expect(workflowIds).not.toContain("package-test")
+      expect(plan.target_configs).toContainEqual(
+        expect.objectContaining({
+          workflow_id: "workspace-opencode-ai-app-dev",
+          target_config: expect.objectContaining({
+            target: expect.objectContaining({
+              cwd: join(repoRoot, "packages", "app"),
+              command: "bun",
+              args: ["run", "dev"],
+            }),
+          }),
+        }),
+      )
+      expect(plan.coverage_ledger.discovered_surfaces).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "workspace-package:packages/desktop#package:win",
+            platform: "windows",
+          }),
+        ]),
+      )
+      expect(plan.coverage_ledger.skipped_surfaces).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            surface_id: "package-script:test",
+            reason: "package script command is a declared non-runner sentinel",
+          }),
+        ]),
+      )
+      expect(await Bun.file(outputRoot).exists()).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("builds a generic source surface taxonomy for mixed source-code repos", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-generic-surfaces-"))
+    const repoRoot = join(root, "mixed-app")
+    const outputRoot = join(root, "runs")
+    const requestPath = join(root, "whole-app-campaign.json")
+    const lines: string[] = []
+
+    try {
+      for (const packagePath of [
+        "apps/desktop",
+        "apps/web",
+        "packages/cli",
+        "packages/server",
+        "packages/tui",
+        "packages/core",
+        "packages/plugin",
+        "packages/sdk",
+        "integrations/slack",
+      ]) {
+        await mkdir(join(repoRoot, packagePath), { recursive: true })
+      }
+      await writeFile(
+        join(repoRoot, "package.json"),
+        JSON.stringify({
+          name: "mixed-app",
+          scripts: {
+            "dev:desktop": "bun --cwd apps/desktop dev",
+            "dev:web": "bun --cwd apps/web dev",
+            "dev:server": "bun --cwd packages/server dev",
+            typecheck: "turbo typecheck",
+            "package:linux": "electron-builder --linux",
+          },
+          workspaces: ["apps/*", "packages/*", "integrations/*"],
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "apps", "desktop", "package.json"),
+        JSON.stringify({
+          name: "@fixture/desktop-shell",
+          scripts: { dev: "electron-vite dev", build: "electron-vite build", "package:mac": "electron-builder --mac" },
+          dependencies: { electron: "1.0.0" },
+          devDependencies: { "electron-vite": "1.0.0" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "apps", "web", "package.json"),
+        JSON.stringify({
+          name: "@fixture/customer-web",
+          scripts: { dev: "vite", build: "vite build" },
+          dependencies: { react: "1.0.0" },
+          devDependencies: { vite: "1.0.0" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "cli", "package.json"),
+        JSON.stringify({
+          name: "@fixture/command-line",
+          bin: { fixture: "./src/cli.ts" },
+          scripts: { dev: "tsx src/cli.ts", test: "bun test" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "server", "package.json"),
+        JSON.stringify({
+          name: "@fixture/api-server",
+          scripts: { dev: "tsx src/server.ts", test: "bun test" },
+          dependencies: { hono: "1.0.0" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "tui", "package.json"),
+        JSON.stringify({
+          name: "@fixture/terminal-ui",
+          scripts: { dev: "tsx src/tui.ts" },
+          dependencies: { ink: "1.0.0" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "core", "package.json"),
+        JSON.stringify({
+          name: "@fixture/core",
+          scripts: { test: "bun test" },
+          dependencies: { "better-sqlite3": "1.0.0" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "plugin", "package.json"),
+        JSON.stringify({
+          name: "@fixture/plugin",
+          scripts: { build: "tsc -p tsconfig.json" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "sdk", "package.json"),
+        JSON.stringify({
+          name: "@fixture/sdk",
+          scripts: { build: "tsc -p tsconfig.json" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "integrations", "slack", "package.json"),
+        JSON.stringify({
+          name: "@fixture/slack-integration",
+          scripts: { dev: "tsx src/slack.ts" },
+          dependencies: { "@slack/bolt": "1.0.0" },
+        }),
+      )
+      await writeFile(
+        requestPath,
+        JSON.stringify({
+          schema_version: 1,
+          repo: {
+            root: repoRoot,
+            allowed_paths: ["apps", "packages", "integrations"],
+          },
+          output_root: outputRoot,
+        }),
+      )
+
+      await runCli(["agent", "plan-whole-app-campaign", requestPath], undefined, (line) => lines.push(line))
+
+      const plan = JSON.parse(lines.join("\n"))
+      const ledger = plan.coverage_ledger
+      const sourceSurfaces = ledger.source_surfaces
+      const taxonomy = ledger.source_surface_taxonomy
+      const families = taxonomy.families.map((family: any) => family.id)
+
+      expect(taxonomy.drilldown_levels).toEqual([
+        "surface-family",
+        "source-surface",
+        "workflow",
+        "runtime-artifact",
+        "source-hot-path",
+      ])
+      expect(families).toEqual(
+        expect.arrayContaining([
+          "cli",
+          "server",
+          "tui",
+          "desktop",
+          "web",
+          "integration",
+          "background-service",
+          "plugin",
+          "sdk",
+          "build-release",
+          "test-validation",
+        ]),
+      )
+      expect(sourceSurfaces).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "source-package:apps/desktop",
+            surface_families: expect.arrayContaining(["desktop"]),
+            signals: expect.arrayContaining(["dependency:electron", "dependency:electron-vite"]),
+          }),
+          expect.objectContaining({
+            id: "source-package:packages/cli",
+            surface_families: expect.arrayContaining(["cli"]),
+            signals: expect.arrayContaining(["package-bin"]),
+          }),
+          expect.objectContaining({
+            id: "source-package:packages/core",
+            surface_families: expect.arrayContaining(["background-service"]),
+            signals: expect.arrayContaining(["dependency:better-sqlite3"]),
+          }),
+        ]),
+      )
+      expect(plan.workflow_matrix).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: "package-dev-desktop", surface_family: "desktop" }),
+          expect.objectContaining({ id: "package-package-linux", surface_family: "build-release" }),
+          expect.objectContaining({ id: "workspace-fixture-api-server-dev", surface_family: "server" }),
+          expect.objectContaining({ id: "workspace-fixture-terminal-ui-dev", surface_family: "tui" }),
+          expect.objectContaining({ id: "workspace-fixture-plugin-build", surface_family: "plugin" }),
+          expect.objectContaining({ id: "workspace-fixture-sdk-build", surface_family: "sdk" }),
+        ]),
+      )
+      expect(ledger.selected_workloads).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            workflow_id: "workspace-fixture-api-server-dev",
+            surface_family: "server",
+          }),
+        ]),
+      )
+      expect(await Bun.file(outputRoot).exists()).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("discovers pnpm workspace mobile, plugin, worker, and shared-library surfaces", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-pnpm-app-surfaces-"))
+    const repoRoot = join(root, "product-suite")
+    const outputRoot = join(root, "runs")
+    const requestPath = join(root, "whole-app-campaign.json")
+    const lines: string[] = []
+
+    try {
+      for (const packagePath of [
+        "apps/api",
+        "apps/mobile",
+        "apps/web",
+        "apps/worker",
+        "packages/contracts",
+        "packages/shared-kernel",
+      ]) {
+        await mkdir(join(repoRoot, packagePath), { recursive: true })
+      }
+      await writeFile(
+        join(repoRoot, "pnpm-workspace.yaml"),
+        ["packages:", "  - 'apps/*'", "  - 'packages/*'", ""].join("\n"),
+      )
+      await writeFile(
+        join(repoRoot, "package.json"),
+        JSON.stringify({
+          name: "product-suite",
+          private: true,
+          scripts: {
+            check: "pnpm run typecheck && pnpm run test && pnpm run lint",
+            dev: "vite --config vite.ui.config.ts",
+            "api:dev": "pnpm --filter @fixture/api dev",
+            android: "expo start --android",
+            ios: "expo start --ios",
+            web: "expo start --web",
+            "build:ui": "vite build --config vite.ui.config.ts",
+            "build:plugin": "vite build --config vite.plugin.config.ts",
+            "figma:preflight": "node scripts/figma-import-preflight.mjs",
+            doctor: "react-doctor --no-telemetry",
+            "test:performance": "vitest run tests/performance",
+            "test:supabase:local": "node scripts/run-supabase-local-tests.mjs",
+          },
+          dependencies: {
+            "@supabase/supabase-js": "1.0.0",
+            expo: "1.0.0",
+            "expo-router": "1.0.0",
+            react: "1.0.0",
+            "react-native": "1.0.0",
+          },
+          devDependencies: {
+            "@figma/plugin-typings": "1.0.0",
+            vite: "1.0.0",
+          },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "apps", "api", "package.json"),
+        JSON.stringify({
+          name: "@fixture/api",
+          scripts: {
+            dev: "pnpm dlx wrangler@4 dev",
+            typecheck: "tsc --project tsconfig.json --noEmit",
+          },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "apps", "mobile", "package.json"),
+        JSON.stringify({
+          name: "@fixture/mobile",
+          dependencies: {
+            expo: "1.0.0",
+            "react-native": "1.0.0",
+          },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "apps", "web", "package.json"),
+        JSON.stringify({
+          name: "@fixture/web",
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "apps", "worker", "package.json"),
+        JSON.stringify({
+          name: "@fixture/worker",
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "contracts", "package.json"),
+        JSON.stringify({
+          name: "@fixture/contracts",
+          exports: { ".": "./src/index.ts" },
+        }),
+      )
+      await writeFile(
+        join(repoRoot, "packages", "shared-kernel", "package.json"),
+        JSON.stringify({
+          name: "@fixture/shared-kernel",
+        }),
+      )
+      await writeFile(
+        requestPath,
+        JSON.stringify({
+          schema_version: 1,
+          repo: {
+            root: repoRoot,
+            allowed_paths: ["apps", "packages", "src", "scripts"],
+          },
+          output_root: outputRoot,
+          package_manager: "pnpm",
+        }),
+      )
+
+      await runCli(["agent", "plan-whole-app-campaign", requestPath], undefined, (line) => lines.push(line))
+
+      const plan = JSON.parse(lines.join("\n"))
+      const workflowIds = plan.workflow_matrix.map((workflow: { id: string }) => workflow.id)
+      const taxonomy = plan.coverage_ledger.source_surface_taxonomy
+      const families = taxonomy.families.map((family: any) => family.id)
+
+      expect(workflowIds).toEqual(
+        expect.arrayContaining([
+          "package-api-dev",
+          "package-android",
+          "package-ios",
+          "package-web",
+          "package-build-plugin",
+          "package-figma-preflight",
+          "package-test-supabase-local",
+          "workspace-fixture-api-dev",
+          "workspace-fixture-api-typecheck",
+        ]),
+      )
+      expect(families).toEqual(
+        expect.arrayContaining(["mobile", "web", "plugin", "serverless-worker", "shared-library"]),
+      )
+      expect(taxonomy.classification_model).toMatchObject({
+        mode: "seeded-families-plus-open-capability-signals",
+        seeded_families_exhaustive: false,
+      })
+      expect(plan.workflow_matrix).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: "package-android", surface_family: "mobile", runnable_without_prior_artifacts: false }),
+          expect.objectContaining({ id: "package-ios", surface_family: "mobile", runnable_without_prior_artifacts: false }),
+          expect.objectContaining({ id: "package-web", surface_family: "web", runnable_without_prior_artifacts: true }),
+          expect.objectContaining({ id: "package-build-plugin", surface_family: "plugin" }),
+          expect.objectContaining({ id: "package-figma-preflight", kind: "validation", surface_family: "plugin" }),
+          expect.objectContaining({
+            id: "package-test-supabase-local",
+            capability_signals: expect.arrayContaining(["script-token:supabase"]),
+          }),
+          expect.objectContaining({ id: "workspace-fixture-api-dev", surface_family: "serverless-worker" }),
+        ]),
+      )
+      expect(plan.coverage_ledger.source_surfaces).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "source-package:apps/mobile",
+            surface_families: expect.arrayContaining(["mobile"]),
+          }),
+          expect.objectContaining({
+            id: "source-package:apps/worker",
+            surface_families: expect.arrayContaining(["serverless-worker"]),
+          }),
+          expect.objectContaining({
+            id: "source-package:packages/contracts",
+            surface_families: expect.arrayContaining(["shared-library"]),
+          }),
+          expect.objectContaining({
+            id: "source-package:.",
+            capability_signals: expect.arrayContaining([
+              "dependency:@supabase/supabase-js",
+              "script:test:supabase:local",
+              "script-token:supabase",
+            ]),
+          }),
+        ]),
+      )
+      expect(plan.deferred_workflows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ workflow_id: "package-android" }),
+          expect.objectContaining({ workflow_id: "package-ios" }),
+        ]),
+      )
+      expect(await Bun.file(outputRoot).exists()).toBe(false)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -3311,6 +3824,97 @@ describe("memory harness CLI main", () => {
         },
       })
       expect(JSON.stringify(report)).not.toContain("super-secret")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("materializes whole-app coverage ledger metadata after target runs", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-run-target-ledger-"))
+    const targetDir = join(root, "target-app")
+    const outputRoot = join(root, "runs")
+    const outputDir = join(outputRoot, "run-1")
+    const requestPath = join(root, "target-config.json")
+    const lines: string[] = []
+    const configs: HarnessConfig[] = []
+
+    try {
+      await mkdir(join(targetDir, "src"), { recursive: true })
+      await writeFile(
+        requestPath,
+        JSON.stringify(
+          targetImproveRequest(root, {
+            agent_workflow_id: "package-lint",
+            coverage_ledger: {
+              schema_version: 1,
+              status: "plan-only",
+              selected_workloads: [
+                {
+                  surface_id: "package-script:lint",
+                  workflow_id: "package-lint",
+                  coverage: "planned-measurement",
+                  runnable_without_prior_artifacts: true,
+                },
+                {
+                  surface_id: "package-script:typecheck",
+                  workflow_id: "package-typecheck",
+                  coverage: "planned-measurement",
+                  runnable_without_prior_artifacts: true,
+                },
+              ],
+              skipped_surfaces: [],
+              blind_spots: [],
+            },
+            target: { cwd: targetDir },
+            measurement: { output_root: outputRoot },
+            improvement_scope: { source_root: targetDir },
+          }),
+        ),
+      )
+
+      await runCli(
+        ["agent", "run-target", "--execute", requestPath],
+        {
+          run: async (config) => {
+            configs.push(config)
+            return {
+              run_id: "run-1",
+              workload: config.workload,
+              started_at: "2026-06-13T00:00:00.000Z",
+              finished_at: "2026-06-13T00:00:01.000Z",
+              output_dir: outputDir,
+              repo_dir: config.repo_dir ?? "",
+              samples: 1,
+              steps: 1,
+              measurements: 0,
+              resource_samples: 0,
+              native_artifacts: 0,
+              snapshot_triggers: 0,
+              evidence_records: 0,
+              agent_tasks: 0,
+              agent_attempts: { total: 0, accepted: 0, rejected: 0, inconclusive: 0 },
+              model_evaluations: 0,
+              findings: [],
+              heap_snapshots: [],
+            } satisfies RunSummary
+          },
+        },
+        (line) => lines.push(line),
+      )
+
+      expect(configs).toEqual([expect.objectContaining({ agent_workflow_id: "package-lint" })])
+      const ledger = JSON.parse(await readFile(join(outputDir, "coverage-ledger.json"), "utf8"))
+      expect(ledger).toMatchObject({
+        schema_version: 1,
+        status: "plan-only",
+        completed_workloads: ["package-lint"],
+        selected_workloads: [
+          expect.objectContaining({ workflow_id: "package-lint" }),
+          expect.objectContaining({ workflow_id: "package-typecheck" }),
+        ],
+      })
+      const report = JSON.parse(lines.join("\n"))
+      expect(report.run.output_dir).toBe(outputDir)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -5665,9 +6269,11 @@ function agentGuide() {
     "model-evaluations.jsonl",
     "run-events.jsonl",
     "agent release-gate",
+    "agent environments",
     "agent improve-target",
     "agent run-target",
     "agent run-campaign",
+    "agent drilldown-campaign",
     "agent optimize-campaign",
     "agent plan-whole-app-campaign",
     "agent repair-context",

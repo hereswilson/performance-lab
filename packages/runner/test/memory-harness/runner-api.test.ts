@@ -26,6 +26,7 @@ describe("memory harness runner API", () => {
           file_count: 1,
           file_size_kb: 1,
           sample_ms: 10_000,
+          serve_start_timeout_ms: 42_000,
         }),
       )
       const steps = (await readFile(join(summary.output_dir, "steps.jsonl"), "utf8"))
@@ -39,6 +40,7 @@ describe("memory harness runner API", () => {
         desktop_command: "fake-electron",
         desktop_args: ["--smoke"],
         dry_run: true,
+        serve_start_timeout_ms: 42_000,
       })
     } finally {
       await rm(outputRoot, { recursive: true, force: true })

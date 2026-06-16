@@ -1,4 +1,5 @@
 import { type RunnerArtifactRef } from "./artifacts.ts"
+import { type RunnerResourceProfile } from "./resource-profile.ts"
 
 export type RunnerRunEvent = {
   time: string
@@ -168,6 +169,18 @@ export type RunnerTargetEnvPolicy = {
   allowlist: string[]
 }
 
+export type RunnerUiTraceOptions = {
+  control?: string
+  trace_levels?: string[]
+  scenarios?: string[]
+  scenario_budget_ms?: number
+}
+
+export type RunnerRuntimeTraceOptions = {
+  pack_ids?: string[]
+  symptoms?: string[]
+}
+
 export type RunnerTarget =
   | {
       kind: "desktop"
@@ -207,11 +220,16 @@ export type RunnerConfig = {
   file_count?: number
   file_size_kb?: number
   sample_ms?: number
+  serve_start_timeout_ms?: number
   cdp_metrics?: boolean
   cdp_endpoint?: string
   cdp_timeout_ms?: number
   electron_sidecar_commands?: string[]
+  ui_trace?: RunnerUiTraceOptions
+  runtime_trace?: RunnerRuntimeTraceOptions
+  resource_profile?: RunnerResourceProfile
   agent_improvement_scope?: RunnerAgentImprovementScope
+  agent_workflow_id?: string
 }
 
 export function createRunnerConfig(input: RunnerConfig): RunnerConfig {

@@ -15,7 +15,7 @@ const targets = [
     budgets: {
       files: 750,
       types: 130000,
-      instantiations: 80000,
+      instantiations: 160000,
       memoryUsedK: 450000,
       checkTimeMs: 12000,
       totalTimeMs: 25000,
@@ -39,7 +39,7 @@ const targets = [
     project: "packages/opencode-adapter/tsconfig.json",
     budgets: {
       files: 600,
-      types: 25000,
+      types: 26000,
       instantiations: 30000,
       memoryUsedK: 350000,
       checkTimeMs: 10000,

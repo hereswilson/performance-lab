@@ -8,12 +8,22 @@ import {
   isSnapshotMode,
   isSuiteName,
   isTargetEnvPolicy,
+  isUiTraceControl,
+  isUiTraceLevel,
+  isUiTraceScenario,
   isWorkloadName,
   type HarnessConfig,
 } from "../core/config.ts"
+import {
+  isRunnerResourceProfileId,
+  normalizeRunnerResourceProfile,
+  type RunnerResourceProfileConstraints,
+} from "../contracts/resource-profile.ts"
 
 export function parseArgs(argv: string[]): HarnessConfig {
   const config = defaultConfig()
+  let uiTraceLevelsOverridden = false
+  let uiTraceScenariosOverridden = false
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]
     if (arg === "--dry-run") {
@@ -256,6 +266,64 @@ export function parseArgs(argv: string[]): HarnessConfig {
       index++
       continue
     }
+    if (arg === "--ui-trace-control") {
+      config.ui_trace_control = readUiTraceControl(argv, index)
+      index++
+      continue
+    }
+    if (arg === "--ui-trace-level") {
+      if (!uiTraceLevelsOverridden) {
+        config.ui_trace_levels = []
+        uiTraceLevelsOverridden = true
+      }
+      config.ui_trace_levels = [...config.ui_trace_levels, readUiTraceLevel(argv, index)]
+      index++
+      continue
+    }
+    if (arg === "--ui-trace-scenario") {
+      if (!uiTraceScenariosOverridden) {
+        config.ui_trace_scenarios = []
+        uiTraceScenariosOverridden = true
+      }
+      config.ui_trace_scenarios = [...config.ui_trace_scenarios, readUiTraceScenario(argv, index)]
+      index++
+      continue
+    }
+    if (arg === "--ui-trace-scenario-budget-ms") {
+      config.ui_trace_scenario_budget_ms = readNumber(argv, index)
+      index++
+      continue
+    }
+    if (arg === "--runtime-trace-pack") {
+      config.runtime_trace_packs = [...config.runtime_trace_packs, readString(argv, index)]
+      index++
+      continue
+    }
+    if (arg === "--runtime-trace-symptom") {
+      config.runtime_trace_symptoms = [...config.runtime_trace_symptoms, readString(argv, index)]
+      index++
+      continue
+    }
+    if (arg === "--resource-profile") {
+      config.resource_profile = normalizeRunnerResourceProfile({ id: readResourceProfileId(argv, index) })
+      index++
+      continue
+    }
+    if (arg === "--limit-cpus") {
+      config.resource_profile = withResourceProfileConstraint(config.resource_profile, "cpu_count", readNumber(argv, index))
+      index++
+      continue
+    }
+    if (arg === "--limit-memory-mb") {
+      config.resource_profile = withResourceProfileConstraint(config.resource_profile, "memory_mb", readNumber(argv, index))
+      index++
+      continue
+    }
+    if (arg === "--cpu-throttle") {
+      config.resource_profile = withResourceProfileConstraint(config.resource_profile, "cpu_throttle", readNumber(argv, index))
+      index++
+      continue
+    }
     if (arg === "--port") {
       config.port = readNumber(argv, index)
       index++
@@ -337,9 +405,48 @@ function readTargetEnvPolicy(argv: string[], index: number) {
   return value
 }
 
+function readUiTraceControl(argv: string[], index: number) {
+  const value = readString(argv, index)
+  if (!isUiTraceControl(value)) throw new Error(`invalid UI trace control ${value}`)
+  return value
+}
+
+function readUiTraceLevel(argv: string[], index: number) {
+  const value = readString(argv, index)
+  if (!isUiTraceLevel(value)) throw new Error(`invalid UI trace level ${value}`)
+  return value
+}
+
+function readUiTraceScenario(argv: string[], index: number) {
+  const value = readString(argv, index)
+  if (!isUiTraceScenario(value)) throw new Error(`invalid UI trace scenario ${value}`)
+  return value
+}
+
+function readResourceProfileId(argv: string[], index: number) {
+  const value = readString(argv, index)
+  if (!isRunnerResourceProfileId(value)) throw new Error(`invalid resource profile ${value}`)
+  return value
+}
+
 function readEnvAssignment(argv: string[], index: number): [string, string] {
   const value = readString(argv, index)
   const separator = value.indexOf("=")
   if (separator <= 0) throw new Error(`invalid env assignment ${value}`)
   return [value.slice(0, separator), value.slice(separator + 1)]
+}
+
+function withResourceProfileConstraint(
+  profile: HarnessConfig["resource_profile"],
+  key: keyof RunnerResourceProfileConstraints,
+  value: number,
+) {
+  const current = profile ?? normalizeRunnerResourceProfile({ id: "native-host" })
+  return {
+    ...current,
+    constraints: {
+      ...current.constraints,
+      [key]: value,
+    },
+  }
 }

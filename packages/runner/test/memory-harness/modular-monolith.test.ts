@@ -26,6 +26,8 @@ describe("memory harness modular monolith", () => {
       "ci-regression",
       "desktop-app",
       "electron-pressure",
+      "ui-trace",
+      "runtime-trace",
       "experiment-runner",
       "artifact-reporting",
       "runner-api",

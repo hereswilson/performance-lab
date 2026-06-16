@@ -181,6 +181,79 @@ describe("memory harness args", () => {
     expect(parseArgs(["--workload", "electron-pressure"]).workload).toBe("electron-pressure")
   })
 
+  test("parses the executable UI trace workload controls", () => {
+    const config = parseArgs([
+      "--workload",
+      "ui-trace",
+      "--ui-trace-control",
+      "electron-cdp",
+      "--ui-trace-level",
+      "smoke",
+      "--ui-trace-level",
+      "interaction",
+      "--ui-trace-scenario",
+      "discover",
+      "--ui-trace-scenario",
+      "scroll",
+      "--ui-trace-scenario-budget-ms",
+      "1500",
+    ])
+
+    expect(config.workload).toBe("ui-trace")
+    expect(config.ui_trace_control).toBe("electron-cdp")
+    expect(config.ui_trace_levels).toEqual(["smoke", "interaction"])
+    expect(config.ui_trace_scenarios).toEqual(["discover", "scroll"])
+    expect(config.ui_trace_scenario_budget_ms).toBe(1500)
+  })
+
+  test("parses generic runtime trace workloads", () => {
+    expect(parseArgs(["--workload", "cli-trace"]).workload).toBe("cli-trace")
+    expect(parseArgs(["--workload", "startup-trace"]).workload).toBe("startup-trace")
+    expect(parseArgs(["--workload", "server-trace"]).workload).toBe("server-trace")
+    expect(parseArgs(["--workload", "tui-trace"]).workload).toBe("tui-trace")
+    expect(parseArgs(["--workload", "ipc-trace"]).workload).toBe("ipc-trace")
+    expect(parseArgs(["--workload", "io-artifact-trace"]).workload).toBe("io-artifact-trace")
+    expect(parseArgs(["--workload", "agent-loop-trace"]).workload).toBe("agent-loop-trace")
+  })
+
+  test("parses runtime trace causal drilldown controls", () => {
+    const config = parseArgs([
+      "--workload",
+      "server-trace",
+      "--runtime-trace-pack",
+      "process-tree",
+      "--runtime-trace-pack",
+      "sse-event-backpressure",
+      "--runtime-trace-symptom",
+      "memory-growth",
+      "--runtime-trace-symptom",
+      "stream-backpressure",
+    ])
+
+    expect(config.runtime_trace_packs).toEqual(["process-tree", "sse-event-backpressure"])
+    expect(config.runtime_trace_symptoms).toEqual(["memory-growth", "stream-backpressure"])
+  })
+
+  test("parses target resource profile controls", () => {
+    const config = parseArgs([
+      "--resource-profile",
+      "low-spec-2c-8gb",
+      "--limit-cpus",
+      "2",
+      "--limit-memory-mb",
+      "8192",
+      "--cpu-throttle",
+      "4",
+    ])
+
+    expect(config.resource_profile?.id).toBe("low-spec-2c-8gb")
+    expect(config.resource_profile?.constraints).toMatchObject({
+      cpu_count: 2,
+      memory_mb: 8192,
+      cpu_throttle: 4,
+    })
+  })
+
   test("parses target environment policy controls", () => {
     const config = parseArgs([
       "--workload",

@@ -55,6 +55,22 @@ describe("memory harness platform targets", () => {
     ).toEqual(["--workload", "long-session", "--output-root", "/tmp/harness"])
   })
 
+  test("adds hard CPU and memory limits for constrained Docker Linux profiles", () => {
+    const command = createDockerLinuxHarnessCommand({
+      repo_root: "/repo/opencode",
+      harness_args: ["--workload", "long-session"],
+      resource_profile: {
+        id: "low-spec-2c-8gb",
+        constraints: {
+          cpu_count: 2,
+          memory_mb: 8192,
+        },
+      },
+    })
+
+    expect(command.args.slice(0, 7)).toEqual(["run", "--rm", "--init", "--cpus", "2", "--memory", "8192m"])
+  })
+
   test("reports Docker daemon failures as an unavailable platform target", async () => {
     const status = await checkDockerLinuxTarget(
       processRunner(async () => ({ exit_code: 1, stdout: "", stderr: "daemon unavailable" })),

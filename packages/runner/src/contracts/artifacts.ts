@@ -145,7 +145,52 @@ export function runArtifactCatalog(): RunnerArtifactCatalogItem[] {
       sensitivity: "medium",
       share_policy: "review-before-sharing",
       description:
-        "Optional whole-app coverage ledger with planned workloads, completed workloads, skipped surfaces, blind spots, and next probe context.",
+        "Optional whole-app coverage ledger with generic source surfaces, non-exhaustive source-surface taxonomy, open capability signals, planned workloads, completed workloads, skipped surfaces, blind spots, drilldown levels, and next probe context.",
+    },
+    {
+      name: "environment-inventory.json",
+      kind: "json",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional local execution environment inventory; may include host, Docker, WSL, unavailable platform, resource-control capability, and environment details.",
+    },
+    {
+      name: "drilldown-plan.json",
+      kind: "json",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional adaptive finding drilldown plan; may include run paths, target config drafts, workflow IDs, and local attribution requirements.",
+    },
+    {
+      name: "finding-lineage.json",
+      kind: "json",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional finding lineage tree linking top-level symptoms to repeat runs, zoom targets, and attribution evidence.",
+    },
+    {
+      name: "zoom-targets.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional one-level-down target config drafts for stability repeats and zoom measurements; may include commands and local paths.",
+    },
+    {
+      name: "stability-results.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional repeat-run stability decisions for noisy, stable, and inconclusive findings with local evidence refs.",
     },
     {
       name: "agent-tasks.jsonl",
@@ -223,6 +268,76 @@ export function runArtifactCatalog(): RunnerArtifactCatalogItem[] {
       sensitivity: "medium",
       share_policy: "review-before-sharing",
       description: "Opt-in Chrome DevTools Protocol renderer heap, DOM, and timing metrics.",
+    },
+    {
+      name: "runtime-trace-plan.json",
+      kind: "json",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional runtime trace execution plan with selected surface, target command metadata, active black-box methods, causal drilldown packs, symptom expansion, and planned runtime or platform adapters.",
+    },
+    {
+      name: "runtime-trace-spans.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional runtime trace span timing rows for CLI, startup, server, TUI, IPC, artifact IO, and agent-loop workloads.",
+    },
+    {
+      name: "runtime-trace-events.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional runtime trace events such as process starts, command completions, HTTP probe results, and artifact scan summaries.",
+    },
+    {
+      name: "runtime-trace-metrics.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional runtime trace metrics such as exit codes, stdout/stderr volume, artifact read volume, process IDs, and local probe status.",
+    },
+    {
+      name: "ui-trace-plan.json",
+      kind: "json",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional UI trace execution plan with control surface, trace levels, scenarios, target endpoint metadata, and status.",
+    },
+    {
+      name: "ui-targets.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description: "Optional discovered UI runtime targets; may include renderer titles, URLs, and local target IDs.",
+    },
+    {
+      name: "ui-scenarios.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description: "Optional safe UI scenario outcomes and durations for discover, idle, scroll, and future interactions.",
+    },
+    {
+      name: "ui-trace-events.jsonl",
+      kind: "jsonl",
+      required: false,
+      sensitivity: "medium",
+      share_policy: "review-before-sharing",
+      description:
+        "Optional UI trace events from local control adapters; may include bounded DOM counts, viewport data, and renderer performance metrics.",
     },
     {
       name: "process-logs",

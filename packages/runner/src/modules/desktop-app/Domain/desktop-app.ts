@@ -1,4 +1,3 @@
-import { type HarnessConfig } from "../../../core/config.ts"
 import { type RunningProcess } from "../../../core/ports.ts"
 
 export type DesktopAppTarget = {
@@ -9,10 +8,17 @@ export type DesktopAppTarget = {
   prestart: Array<{ command: string; args: string[]; cwd: string }>
 }
 
+export type DesktopAppResolveConfig = {
+  desktop_command?: string
+  desktop_args: string[]
+  ui_trace_control: string
+  cdp_endpoint?: string
+}
+
 export type DesktopAppDriver = {
   resolve: (input: {
     cwd: string
-    config: Pick<HarnessConfig, "desktop_command" | "desktop_args">
+    config: DesktopAppResolveConfig
   }) => Promise<DesktopAppTarget | undefined>
   start: (input: {
     target: DesktopAppTarget

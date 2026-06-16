@@ -43,6 +43,7 @@
       ],
       "mutation_policy": "no-source-mutation",
       "primary_commands": [
+        "agent environments",
         "agent improve-target",
         "agent run-target",
         "agent run-campaign"
@@ -67,6 +68,7 @@
       "primary_commands": [
         "agent orient",
         "agent summary",
+        "agent drilldown-campaign",
         "agent optimize-campaign",
         "agent plan-whole-app-campaign"
       ],
@@ -159,6 +161,17 @@
       "description": "Print the Probe, Trace, and Repair mode capability contract for agent consumers."
     },
     {
+      "name": "agent environments",
+      "argv": [
+        "performance-lab",
+        "agent",
+        "environments",
+        "--probe"
+      ],
+      "mode": "read-only",
+      "description": "Probe local host, Docker Linux, WSL, unavailable macOS execution environments, and resource-control capabilities into an agent environment inventory without starting targets, running providers, applying repairs, exporting telemetry, or enabling autonomous repair."
+    },
+    {
       "name": "agent repair-context",
       "argv": [
         "performance-lab",
@@ -213,6 +226,17 @@
       ],
       "mode": "read-only",
       "description": "Return a concrete bounded external-agent workflow plan from the selected finding or a coverage-ledger follow-up probe, including task policy, characterization gate, provider gate, refs-first Code Mode handoff packet with agent compatibility profiles, safe local tool script, and draft attempt request templates without enabling autonomous repair."
+    },
+    {
+      "name": "agent drilldown-campaign",
+      "argv": [
+        "performance-lab",
+        "agent",
+        "drilldown-campaign",
+        "<drilldown-request-json>"
+      ],
+      "mode": "read-only",
+      "description": "Plan adaptive finding drilldown from completed run artifacts or a coverage summary: stabilize repeated memory/speed findings, create one-level-down zoom target configs, enrich with agent evidence/task refs when present, and keep target execution, providers, repairs, telemetry export, and autonomous repair off."
     },
     {
       "name": "agent improve-target",
@@ -270,7 +294,7 @@
         "<whole-app-campaign-json>"
       ],
       "mode": "read-only",
-      "description": "Discover package-script and explicit agent-command workflow lanes for a whole-app profiling sweep, include a coverage ledger of selected and skipped surfaces, generate explicit run-target templates and an optimization campaign request, and keep execution, providers, repairs, telemetry export, and autonomous repair off."
+      "description": "Discover package-script, workspace, non-exhaustive source-surface taxonomy, open capability signals, explicit agent-command workflow lanes, and opt-in resource profile matrices for a whole-app profiling sweep, include a coverage ledger of source families, selected workloads, skipped surfaces, blind spots, drilldown levels, and resource profiles, generate explicit run-target templates and an optimization campaign request, and keep execution, providers, repairs, telemetry export, and autonomous repair off."
     },
     {
       "name": "agent prepare-campaign-repair",
@@ -662,7 +686,47 @@
       "required": false,
       "sensitivity": "medium",
       "share_policy": "review-before-sharing",
-      "description": "Optional whole-app coverage ledger with planned workloads, completed workloads, skipped surfaces, blind spots, and next probe context."
+      "description": "Optional whole-app coverage ledger with generic source surfaces, non-exhaustive source-surface taxonomy, open capability signals, planned workloads, completed workloads, skipped surfaces, blind spots, drilldown levels, and next probe context."
+    },
+    {
+      "name": "environment-inventory.json",
+      "kind": "json",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional local execution environment inventory; may include host, Docker, WSL, unavailable platform, resource-control capability, and environment details."
+    },
+    {
+      "name": "drilldown-plan.json",
+      "kind": "json",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional adaptive finding drilldown plan; may include run paths, target config drafts, workflow IDs, and local attribution requirements."
+    },
+    {
+      "name": "finding-lineage.json",
+      "kind": "json",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional finding lineage tree linking top-level symptoms to repeat runs, zoom targets, and attribution evidence."
+    },
+    {
+      "name": "zoom-targets.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional one-level-down target config drafts for stability repeats and zoom measurements; may include commands and local paths."
+    },
+    {
+      "name": "stability-results.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional repeat-run stability decisions for noisy, stable, and inconclusive findings with local evidence refs."
     },
     {
       "name": "agent-tasks.jsonl",
@@ -735,6 +799,70 @@
       "sensitivity": "medium",
       "share_policy": "review-before-sharing",
       "description": "Opt-in Chrome DevTools Protocol renderer heap, DOM, and timing metrics."
+    },
+    {
+      "name": "runtime-trace-plan.json",
+      "kind": "json",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional runtime trace execution plan with selected surface, target command metadata, active black-box methods, causal drilldown packs, symptom expansion, and planned runtime or platform adapters."
+    },
+    {
+      "name": "runtime-trace-spans.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional runtime trace span timing rows for CLI, startup, server, TUI, IPC, artifact IO, and agent-loop workloads."
+    },
+    {
+      "name": "runtime-trace-events.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional runtime trace events such as process starts, command completions, HTTP probe results, and artifact scan summaries."
+    },
+    {
+      "name": "runtime-trace-metrics.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional runtime trace metrics such as exit codes, stdout/stderr volume, artifact read volume, process IDs, and local probe status."
+    },
+    {
+      "name": "ui-trace-plan.json",
+      "kind": "json",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional UI trace execution plan with control surface, trace levels, scenarios, target endpoint metadata, and status."
+    },
+    {
+      "name": "ui-targets.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional discovered UI runtime targets; may include renderer titles, URLs, and local target IDs."
+    },
+    {
+      "name": "ui-scenarios.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional safe UI scenario outcomes and durations for discover, idle, scroll, and future interactions."
+    },
+    {
+      "name": "ui-trace-events.jsonl",
+      "kind": "jsonl",
+      "required": false,
+      "sensitivity": "medium",
+      "share_policy": "review-before-sharing",
+      "description": "Optional UI trace events from local control adapters; may include bounded DOM counts, viewport data, and renderer performance metrics."
     },
     {
       "name": "process-logs",

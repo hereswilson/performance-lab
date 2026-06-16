@@ -1,6 +1,8 @@
-import { resolve } from "node:path"
+import { mkdir, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
 import {
   createTargetAppSupportPlan,
+  normalizeRunnerResourceProfile,
   parseTargetAppConfig,
   resolveTargetAppAllowedPaths,
   runArtifactCatalog,
@@ -170,6 +172,7 @@ export async function runTargetFromConfig(
 ): Promise<AgentTargetRunReport> {
   const config = parseTargetAppConfig(value)
   const summary = await runTargetConfig(targetAppConfigToRunnerConfig(config, { dry_run: false }))
+  await materializeCoverageLedger(config, summary.output_dir)
   return {
     schema_version: 1,
     product: "performance-lab",
@@ -205,6 +208,30 @@ export async function runTargetFromConfig(
         ["performance-lab", "agent", "plan-next", summary.output_dir],
       ],
     },
+  }
+}
+
+async function materializeCoverageLedger(config: TargetAppConfig, outputDir: string): Promise<void> {
+  if (!config.coverage_ledger) return
+  const ledger = coverageLedgerForCompletedRun(config.coverage_ledger, config.agent_workflow_id)
+  await mkdir(outputDir, { recursive: true })
+  await writeFile(join(outputDir, "coverage-ledger.json"), `${JSON.stringify(ledger, null, 2)}\n`)
+}
+
+function coverageLedgerForCompletedRun(
+  ledger: NonNullable<TargetAppConfig["coverage_ledger"]>,
+  workflowId: string | undefined,
+): NonNullable<TargetAppConfig["coverage_ledger"]> {
+  if (!workflowId) return ledger
+  const completed = new Set<string>()
+  for (const item of ledger.completed_workloads ?? []) {
+    if (typeof item === "string") completed.add(item)
+    if (isRecord(item) && typeof item.workflow_id === "string") completed.add(item.workflow_id)
+  }
+  completed.add(workflowId)
+  return {
+    ...ledger,
+    completed_workloads: [...completed].sort(),
   }
 }
 
@@ -256,6 +283,9 @@ function measurementCommand(config: TargetAppConfig, envPolicy: RunnerTargetEnvP
     envPolicy.mode,
     ...envPolicy.allowlist.flatMap((name) => ["--target-env-allow", name]),
     ...(config.measurement.sample_ms === undefined ? [] : ["--sample-ms", String(config.measurement.sample_ms)]),
+    ...(config.measurement.serve_start_timeout_ms === undefined
+      ? []
+      : ["--serve-start-timeout-ms", String(config.measurement.serve_start_timeout_ms)]),
     ...(config.measurement.cdp_metrics ? ["--cdp-metrics"] : []),
     ...(config.measurement.cdp_endpoint ? ["--cdp-endpoint", config.measurement.cdp_endpoint] : []),
     ...(config.measurement.cdp_timeout_ms === undefined
@@ -265,10 +295,38 @@ function measurementCommand(config: TargetAppConfig, envPolicy: RunnerTargetEnvP
       "--electron-sidecar-command",
       command,
     ]),
+    ...(config.measurement.ui_trace?.control === undefined
+      ? []
+      : ["--ui-trace-control", config.measurement.ui_trace.control]),
+    ...(config.measurement.ui_trace?.trace_levels ?? []).flatMap((level) => ["--ui-trace-level", level]),
+    ...(config.measurement.ui_trace?.scenarios ?? []).flatMap((scenario) => ["--ui-trace-scenario", scenario]),
+    ...(config.measurement.ui_trace?.scenario_budget_ms === undefined
+      ? []
+      : ["--ui-trace-scenario-budget-ms", String(config.measurement.ui_trace.scenario_budget_ms)]),
+    ...(config.measurement.runtime_trace?.pack_ids ?? []).flatMap((pack) => ["--runtime-trace-pack", pack]),
+    ...(config.measurement.runtime_trace?.symptoms ?? []).flatMap((symptom) => ["--runtime-trace-symptom", symptom]),
+    ...(config.measurement.resource_profile === undefined
+      ? []
+      : resourceProfileArgs(config.measurement.resource_profile)),
     ...(config.measurement.file_count === undefined ? [] : ["--file-count", String(config.measurement.file_count)]),
     ...(config.measurement.file_size_kb === undefined
       ? []
       : ["--file-size-kb", String(config.measurement.file_size_kb)]),
+  ]
+}
+
+function resourceProfileArgs(profile: NonNullable<TargetAppConfig["measurement"]["resource_profile"]>) {
+  const normalized = normalizeRunnerResourceProfile(profile)
+  return [
+    "--resource-profile",
+    normalized.id,
+    ...(normalized.constraints.cpu_count === undefined ? [] : ["--limit-cpus", String(normalized.constraints.cpu_count)]),
+    ...(normalized.constraints.memory_mb === undefined
+      ? []
+      : ["--limit-memory-mb", String(normalized.constraints.memory_mb)]),
+    ...(normalized.constraints.cpu_throttle === undefined
+      ? []
+      : ["--cpu-throttle", String(normalized.constraints.cpu_throttle)]),
   ]
 }
 
@@ -285,6 +343,10 @@ function redactRunnerConfig(config: RunnerConfig): RunnerConfig {
       },
     },
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function highestSeverity(summary: RunSummary) {

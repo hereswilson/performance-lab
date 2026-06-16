@@ -166,6 +166,8 @@ function listedArtifactNames(summary: RunSummary, diagnosisWritten: boolean) {
         artifact.required ||
         (artifact.name === "diagnosis.json" && diagnosisWritten) ||
         (artifact.name === "cdp-metrics.jsonl" && (summary.cdp_metrics ?? 0) > 0) ||
+        (artifact.name.startsWith("runtime-trace-") && summary.workload.endsWith("-trace") && summary.workload !== "ui-trace") ||
+        (artifact.name.startsWith("ui-") && summary.workload === "ui-trace") ||
         (artifact.name === "agent-patch-rejections.jsonl" && (summary.agent_patch_rejections ?? 0) > 0) ||
         (artifact.name === "agent-rollbacks.jsonl" && (summary.agent_rollbacks ?? 0) > 0),
     )

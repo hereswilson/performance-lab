@@ -1,3 +1,5 @@
+import { type RunnerResourceProfileInput, normalizeRunnerResourceProfile } from "../../../contracts/resource-profile.ts"
+
 export type DockerLinuxHarnessCommandInput = {
   repo_root: string
   harness_args: string[]
@@ -7,6 +9,7 @@ export type DockerLinuxHarnessCommandInput = {
   package_dir?: string
   output_root?: string
   env?: Record<string, string>
+  resource_profile?: RunnerResourceProfileInput
 }
 
 export type DockerLinuxHarnessCommand = {
@@ -28,6 +31,7 @@ export function createDockerLinuxHarnessCommand(input: DockerLinuxHarnessCommand
       "run",
       "--rm",
       "--init",
+      ...dockerResourceArgs(input.resource_profile),
       ...(input.container_name ? ["--name", sanitizeDockerName(input.container_name)] : []),
       "-v",
       `${input.repo_root}:${input.container_repo_root ?? defaultContainerRepoRoot}`,
@@ -45,6 +49,15 @@ export function createDockerLinuxHarnessCommand(input: DockerLinuxHarnessCommand
       ...harnessArgs(input),
     ],
   }
+}
+
+function dockerResourceArgs(profileInput: RunnerResourceProfileInput | undefined) {
+  if (!profileInput) return []
+  const profile = normalizeRunnerResourceProfile(profileInput)
+  return [
+    ...(profile.constraints.cpu_count === undefined ? [] : ["--cpus", String(profile.constraints.cpu_count)]),
+    ...(profile.constraints.memory_mb === undefined ? [] : ["--memory", `${profile.constraints.memory_mb}m`]),
+  ]
 }
 
 function harnessArgs(input: DockerLinuxHarnessCommandInput) {

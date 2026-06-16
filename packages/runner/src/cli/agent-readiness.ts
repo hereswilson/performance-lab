@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
 import { Schema } from "effect"
 import {
   createAgentCapabilityManifest,
@@ -11,6 +11,8 @@ import {
   createGoldenCorpusAdapterScorecard,
   createOptimizationCampaignRepairPackage,
   createProviderAdapterSupportCatalog,
+  planDrilldownCampaign,
+  probeAgentExecutionEnvironments,
   dogfoodKnowledgePack,
   evaluateProviderAdapterReadiness,
   exportTelemetryBundle,
@@ -32,6 +34,7 @@ import {
   type AgentRepairStepResult,
   type GoldenCorpusAdapterScorecard,
   type GoldenCorpusAdapterScorecardCase,
+  type AgentEnvironmentProbeHost,
   type TelemetryEnvelope,
   type TelemetryExportConsent,
   type TelemetrySink,
@@ -62,6 +65,7 @@ import {
   type RunnerConfig,
   type RunSummary,
 } from "../contracts/index.ts"
+import { type ProcessRunner } from "../core/ports.ts"
 import { evaluateLocalAgentInterfaceOptions } from "./agent-interface-evaluation.ts"
 import { callLocalAgentTool, callLocalAgentToolScript, createLocalAgentToolContract } from "./agent-tool-gateway.ts"
 import { orientLocalAgent } from "./agent-orientation.ts"
@@ -227,6 +231,8 @@ export type AgentReadinessCommandDependencies = {
   createTelemetrySink: (outputDir: string) => TelemetrySink
   commandAdapterAllowlist: AgentCommandAdapterAllowRule[]
   runTargetConfig: (config: RunnerConfig) => Promise<RunSummary>
+  processRunner?: ProcessRunner
+  environmentHost?: AgentEnvironmentProbeHost
 }
 
 export async function runAgentReadinessCommand(
@@ -275,6 +281,22 @@ export async function runAgentReadinessCommand(
 
   if (command === "modes") {
     logJson(createAgentModeCapabilities(), log)
+    return
+  }
+
+  if (command === "environments") {
+    if (argv[1] !== "--probe") throw new Error("agent environments requires --probe")
+    if (!dependencies.processRunner) throw new Error("agent environments requires a process runner dependency")
+    const outputDir = readOption(argv, "--output-dir")
+    const inventory = await probeAgentExecutionEnvironments({
+      process_runner: dependencies.processRunner,
+      ...(dependencies.environmentHost ? { host: dependencies.environmentHost } : {}),
+    })
+    if (outputDir) {
+      await mkdir(outputDir, { recursive: true })
+      await writeFile(join(outputDir, "environment-inventory.json"), `${JSON.stringify(inventory, null, 2)}\n`)
+    }
+    logJson(inventory, log)
     return
   }
 
@@ -350,6 +372,13 @@ export async function runAgentReadinessCommand(
     const outputDir = argv[1]
     if (!outputDir) throw new Error("missing output directory")
     logJson(await planNextAgentWorkflow(outputDir), log)
+    return
+  }
+
+  if (command === "drilldown-campaign") {
+    const requestFile = argv[1]
+    if (!requestFile) throw new Error("missing drilldown campaign request JSON file")
+    logJson(await planDrilldownCampaign(JSON.parse(await readFile(requestFile, "utf8")) as unknown), log)
     return
   }
 
@@ -837,8 +866,11 @@ async function readWholeAppProfileCampaignRequest(path: string) {
   if (!isObject(value)) return value
   const repoRoot = isObject(value.repo) && typeof value.repo.root === "string" ? value.repo.root : undefined
   const packageJson = value.package_json ?? (repoRoot ? await readPackageJsonSummary(repoRoot) : undefined)
+  const workspacePackages =
+    value.workspace_packages ?? (repoRoot ? await readWorkspacePackageSummaries(repoRoot) : undefined)
   return {
     package_json: packageJson,
+    ...(workspacePackages === undefined ? {} : { workspace_packages: workspacePackages }),
     ...(value.agent_commands === undefined ? {} : { agent_commands: value.agent_commands }),
     ...value,
   }
@@ -852,7 +884,101 @@ async function readPackageJsonSummary(repoRoot: string) {
   return {
     ...(typeof value.name === "string" ? { name: value.name } : {}),
     ...(isStringRecord(value.scripts) ? { scripts: value.scripts } : {}),
+    ...(typeof value.bin === "string" || isStringRecord(value.bin) ? { bin: value.bin } : {}),
+    ...(isStringRecord(value.dependencies) ? { dependencies: value.dependencies } : {}),
+    ...(isStringRecord(value.devDependencies) ? { devDependencies: value.devDependencies } : {}),
+    ...(isStringRecord(value.optionalDependencies) ? { optionalDependencies: value.optionalDependencies } : {}),
+    ...(isStringRecord(value.peerDependencies) ? { peerDependencies: value.peerDependencies } : {}),
   }
+}
+
+async function readWorkspacePackageSummaries(repoRoot: string) {
+  const text = await readOptionalFile(join(repoRoot, "package.json"))
+  if (!text) return undefined
+  const rootPackage = JSON.parse(text) as unknown
+  if (!isObject(rootPackage)) return undefined
+  const patterns = uniqueStrings([...workspacePatterns(rootPackage.workspaces), ...(await readPnpmWorkspacePatterns(repoRoot))])
+  if (patterns.length === 0) return undefined
+
+  const paths = new Set<string>()
+  for (const pattern of patterns) {
+    for (const path of await expandWorkspacePattern(repoRoot, pattern)) paths.add(path)
+  }
+  const summaries = (
+    await Promise.all(
+      [...paths].sort().map(async (workspacePath) => {
+        const summary = await readPackageJsonSummary(join(repoRoot, workspacePath))
+        return summary ? { path: workspacePath.replace(/\\/g, "/"), ...summary } : undefined
+      }),
+    )
+  ).filter((summary): summary is { path: string; name?: string; scripts?: Record<string, string> } => Boolean(summary))
+
+  return summaries.length > 0 ? summaries : undefined
+}
+
+function workspacePatterns(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+  if (isObject(value) && Array.isArray(value.packages)) {
+    return value.packages.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+  }
+  return []
+}
+
+async function readPnpmWorkspacePatterns(repoRoot: string): Promise<string[]> {
+  const text = await readOptionalFile(join(repoRoot, "pnpm-workspace.yaml"))
+  if (!text) return []
+  const patterns: string[] = []
+  let inPackages = false
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/\s+#.*$/, "")
+    if (/^packages\s*:/.test(line)) {
+      inPackages = true
+      continue
+    }
+    if (inPackages && /^\S/.test(line) && !line.startsWith("-")) break
+    const match = inPackages ? line.match(/^\s*-\s*['"]?([^'"\s#]+)['"]?\s*$/) : undefined
+    if (!match) continue
+    const pattern = match[1]
+    if (pattern && !pattern.startsWith("!")) patterns.push(pattern)
+  }
+  return patterns
+}
+
+async function expandWorkspacePattern(repoRoot: string, pattern: string): Promise<string[]> {
+  const normalized = pattern.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "")
+  if (!normalized || normalized === "." || normalized.startsWith("../")) return []
+  if (!normalized.includes("*")) return (await packageJsonExists(join(repoRoot, normalized))) ? [normalized] : []
+
+  const starIndex = normalized.indexOf("*")
+  const beforeStar = normalized.slice(0, starIndex).replace(/\/+$/, "")
+  const afterStar = normalized.slice(starIndex + 1).replace(/^\/+/, "")
+  if (afterStar.includes("*")) return []
+  const baseDir = resolve(repoRoot, beforeStar)
+  if (!pathContains(repoRoot, baseDir)) return []
+  const entries = await readDirEntries(baseDir)
+  const results: string[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const candidate = afterStar ? join(beforeStar, entry.name, afterStar) : join(beforeStar, entry.name)
+    const candidatePath = resolve(repoRoot, candidate)
+    if (!pathContains(repoRoot, candidatePath)) continue
+    if (await packageJsonExists(candidatePath)) {
+      results.push(relative(repoRoot, candidatePath).replace(/\\/g, "/"))
+    }
+  }
+  return results
+}
+
+async function readDirEntries(path: string) {
+  try {
+    return await readdir(path, { withFileTypes: true })
+  } catch {
+    return []
+  }
+}
+
+async function packageJsonExists(path: string) {
+  return Boolean(await readOptionalFile(join(path, "package.json")))
 }
 
 function parseOptionalJson(text: string | undefined) {
@@ -2635,6 +2761,10 @@ function isStringArray(value: unknown): value is string[] {
 
 function isStringRecord(value: unknown): value is Record<string, string> {
   return isObject(value) && Object.values(value).every((item) => typeof item === "string")
+}
+
+function uniqueStrings(values: string[]) {
+  return [...new Set(values)]
 }
 
 function isFinitePositiveNumber(value: unknown): value is number {

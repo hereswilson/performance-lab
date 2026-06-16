@@ -16,7 +16,7 @@ import {
   createAgentSandboxPolicy,
   createAgentSourceControlHandoff,
   createEvidenceRecord,
-} from "@performance-lab/runner/contracts/index"
+} from "@performance-lab/runner/contracts/agent"
 import {
   createBunOpencodeAgentCommandGateway,
   createOpencodeLocalAgentAdapter,

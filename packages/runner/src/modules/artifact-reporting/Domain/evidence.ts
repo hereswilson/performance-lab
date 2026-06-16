@@ -140,6 +140,12 @@ function successThreshold(finding: DiagnosticFinding) {
   if (finding.id === "resources.close-wait") {
     return { metric: "peak_tcp_close_wait", max: 0 }
   }
+  if (finding.id === "speed.trace-span-slow") {
+    return {
+      metric: "duration_ms",
+      max: thresholdFromEvidence(finding.evidence?.duration_ms, minimumImprovementRatio(finding)),
+    }
+  }
   if (typeof finding.evidence?.delta === "number") {
     return {
       metric: String(finding.evidence.field ?? "delta"),

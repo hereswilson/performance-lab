@@ -53,7 +53,7 @@ describe("agent mode self-dogfood readiness", () => {
       purpose: "Black-box measurement for target applications without requiring source code.",
       allowed_actions: ["start-explicit-targets", "run-workloads", "write-run-artifacts", "compare-measurements"],
       mutation_policy: "no-source-mutation",
-      primary_commands: ["agent improve-target", "agent run-target", "agent run-campaign"],
+      primary_commands: ["agent environments", "agent improve-target", "agent run-target", "agent run-campaign"],
       safety_notes: [
         "requires explicit target configuration before starting applications",
         "does not run providers, repairs, or telemetry export",
@@ -66,7 +66,13 @@ describe("agent mode self-dogfood readiness", () => {
       purpose: "Gray-box diagnosis using logs, traces, metrics, snapshots, source maps, symbols, or run artifacts.",
       allowed_actions: ["read-run-artifacts", "summarize-findings", "correlate-runtime-signals", "plan-zoom-scopes"],
       mutation_policy: "read-only",
-      primary_commands: ["agent orient", "agent summary", "agent optimize-campaign", "agent plan-whole-app-campaign"],
+      primary_commands: [
+        "agent orient",
+        "agent summary",
+        "agent drilldown-campaign",
+        "agent optimize-campaign",
+        "agent plan-whole-app-campaign",
+      ],
       safety_notes: ["review sensitive diagnostics before sharing", "does not patch source code"],
     })
     expect(manifest.agent_modes).toContainEqual({
@@ -109,11 +115,13 @@ describe("agent mode self-dogfood readiness", () => {
       "agent readiness",
       "agent release-gate",
       "agent modes",
+      "agent environments",
       "agent repair-context",
       "agent source-plan",
       "agent preflight",
       "agent orient",
       "agent plan-next",
+      "agent drilldown-campaign",
       "agent improve-target",
       "agent run-target",
       "agent run-campaign",
@@ -160,6 +168,13 @@ describe("agent mode self-dogfood readiness", () => {
       mode: "read-only",
       description: "Print the Probe, Trace, and Repair mode capability contract for agent consumers.",
     })
+    expect(manifest.commands.find((command) => command.name === "agent environments")).toMatchObject({
+      argv: ["performance-lab", "agent", "environments", "--probe"],
+      mode: "read-only",
+    })
+    expect(manifest.commands.find((command) => command.name === "agent environments")?.description).toContain(
+      "without starting targets, running providers, applying repairs, exporting telemetry",
+    )
     expect(manifest.commands.find((command) => command.name === "agent repair-context")).toMatchObject({
       argv: ["performance-lab", "agent", "repair-context", "<request-json-file>"],
       mode: "read-only",
@@ -205,6 +220,16 @@ describe("agent mode self-dogfood readiness", () => {
     )
     expect(manifest.commands.find((command) => command.name === "agent run-campaign")?.description).toContain(
       "without running providers, repairs, appending attempts, telemetry export, or autonomous repair",
+    )
+    expect(manifest.commands.find((command) => command.name === "agent drilldown-campaign")).toMatchObject({
+      argv: ["performance-lab", "agent", "drilldown-campaign", "<drilldown-request-json>"],
+      mode: "read-only",
+    })
+    expect(manifest.commands.find((command) => command.name === "agent drilldown-campaign")?.description).toContain(
+      "stabilize repeated memory/speed findings",
+    )
+    expect(manifest.commands.find((command) => command.name === "agent drilldown-campaign")?.description).toContain(
+      "enrich with agent evidence/task refs",
     )
     expect(manifest.commands.find((command) => command.name === "agent optimize-campaign")).toMatchObject({
       argv: ["performance-lab", "agent", "optimize-campaign", "<campaign-request-json>"],
@@ -604,9 +629,11 @@ describe("agent mode self-dogfood readiness", () => {
     expect(guide).toContain("supported read-only MCP stdio")
     expect(guide).toContain("ACP bridge descriptor")
     expect(guide).toContain("agent release-gate")
+    expect(guide).toContain("agent environments")
     expect(guide).toContain("agent improve-target")
     expect(guide).toContain("agent run-target")
     expect(guide).toContain("agent run-campaign")
+    expect(guide).toContain("agent drilldown-campaign")
     expect(guide).toContain("agent optimize-campaign")
     expect(guide).toContain("agent plan-whole-app-campaign")
     expect(guide).toContain("agent prepare-campaign-repair")

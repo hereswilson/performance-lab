@@ -49,10 +49,13 @@ export function compose(config: HarnessConfig) {
 export function createAgentCliDependencies(input: {
   runTargetConfig: (config: RunnerConfig) => Promise<RunSummary>
 }): AgentReadinessCommandDependencies {
+  const processRunner = createBunProcessRunner()
   return {
     createTelemetrySink: (outputDir) => new LocalTelemetryFileSink(outputDir),
     commandAdapterAllowlist: readCommandAdapterAllowlist(),
     runTargetConfig: input.runTargetConfig,
+    processRunner,
+    environmentHost: { platform: process.platform, arch: process.arch },
   }
 }
 

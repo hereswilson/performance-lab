@@ -10,6 +10,17 @@ export {
   type AgentProviderAdapterSmokeFixture,
 } from "../Application/provider-adapter-readiness.ts"
 export {
+  probeAgentExecutionEnvironments,
+  type AgentEnvironmentProbeHost,
+} from "../Application/environment-probe.ts"
+export {
+  planDrilldownCampaign,
+  type DrilldownCampaignPlan,
+  type DrilldownCampaignRequest,
+  type DrilldownFindingPlan,
+  type DrilldownMetricFamily,
+} from "../Application/drilldown-campaign.ts"
+export {
   persistAgentRepairAttemptEvaluation,
   runAgentRepairAttempt,
   type AgentPatchResult,
@@ -132,6 +143,20 @@ export {
   type TelemetryExportConsent,
   type TelemetryExportDecision,
 } from "../Domain/governance.ts"
+export {
+  agentExecutionEnvironmentRef,
+  createAgentEnvironmentInventory,
+  executionEnvironmentUnavailableReason,
+  parseAgentEnvironmentInventory,
+  parseAgentEnvironmentPolicy,
+  selectAgentExecutionEnvironment,
+  type AgentEnvironmentInventory,
+  type AgentEnvironmentPolicy,
+  type AgentExecutionEnvironment,
+  type AgentExecutionEnvironmentKind,
+  type AgentExecutionEnvironmentRef,
+  type AgentExecutionPlatform,
+} from "../Domain/environment-inventory.ts"
 export {
   createGoldenCorpusAdapterScorecard,
   scorecardPassesAutonomousGate,

@@ -1,7 +1,10 @@
 import { join } from "node:path"
+import { type RunnerResourceProfile } from "../contracts/resource-profile.ts"
 
 export const workloadNames = [
   "acp-mcp-lifecycle",
+  "agent-loop-trace",
+  "cli-trace",
   "desktop-webkit",
   "diff-snapshot",
   "electron-pressure",
@@ -9,6 +12,8 @@ export const workloadNames = [
   "file-read-repeat",
   "file-route-slices",
   "file-status-repeat",
+  "io-artifact-trace",
+  "ipc-trace",
   "long-session",
   "metadata-route-slices",
   "mcp-lsp-multiplier",
@@ -19,7 +24,11 @@ export const workloadNames = [
   "session-resume",
   "shell-output-control",
   "sse-close-wait",
+  "server-trace",
+  "startup-trace",
   "sync-event-slices",
+  "tui-trace",
+  "ui-trace",
   "webkit-gtk-smoke",
 ] as const
 export const measurementModes = ["memory", "speed", "combined"] as const
@@ -30,6 +39,17 @@ export const cacheModes = ["off", "sanity", "incremental", "full", "regression",
 export const ciRegressionModes = ["off", "warn", "fail"] as const
 export const suiteNames = ["ring1-file-ladder"] as const
 export const targetEnvPolicies = ["explicit", "allowlist", "inherit"] as const
+export const uiTraceControls = [
+  "auto",
+  "browser-cdp",
+  "electron-cdp",
+  "desktop-automation-harness",
+  "device-or-emulator-harness",
+  "terminal-frame-capture",
+  "host-app-harness",
+] as const
+export const uiTraceLevels = ["smoke", "interaction", "hot-path"] as const
+export const uiTraceScenarios = ["discover", "idle", "scroll"] as const
 export const defaultTargetEnvAllowlist = [
   "PATH",
   "Path",
@@ -59,6 +79,9 @@ export type CacheMode = (typeof cacheModes)[number]
 export type CiRegressionMode = (typeof ciRegressionModes)[number]
 export type SuiteName = (typeof suiteNames)[number]
 export type TargetEnvPolicy = (typeof targetEnvPolicies)[number]
+export type UiTraceControl = (typeof uiTraceControls)[number]
+export type UiTraceLevel = (typeof uiTraceLevels)[number]
+export type UiTraceScenario = (typeof uiTraceScenarios)[number]
 
 export type HarnessConfig = {
   workload: WorkloadName
@@ -104,6 +127,13 @@ export type HarnessConfig = {
   cdp_endpoint?: string
   cdp_timeout_ms: number
   electron_sidecar_commands: string[]
+  ui_trace_control: UiTraceControl
+  ui_trace_levels: UiTraceLevel[]
+  ui_trace_scenarios: UiTraceScenario[]
+  ui_trace_scenario_budget_ms: number
+  runtime_trace_packs: string[]
+  runtime_trace_symptoms: string[]
+  resource_profile?: RunnerResourceProfile
   agent_improvement_scope?: {
     source_root: string
     allowed_paths: string[]
@@ -112,6 +142,7 @@ export type HarnessConfig = {
       command: string
     }
   }
+  agent_workflow_id?: string
   port: number
   stalled_clients: number
   force_gc: boolean
@@ -157,6 +188,12 @@ export function defaultConfig(): HarnessConfig {
     cdp_metrics: false,
     cdp_timeout_ms: 2_000,
     electron_sidecar_commands: [],
+    ui_trace_control: "auto",
+    ui_trace_levels: ["smoke", "interaction"],
+    ui_trace_scenarios: ["discover", "idle", "scroll"],
+    ui_trace_scenario_budget_ms: 5_000,
+    runtime_trace_packs: [],
+    runtime_trace_symptoms: [],
     port: 4096,
     stalled_clients: 4,
     force_gc: false,
@@ -198,4 +235,16 @@ export function isSuiteName(value: string): value is SuiteName {
 
 export function isTargetEnvPolicy(value: string): value is TargetEnvPolicy {
   return targetEnvPolicies.includes(value as TargetEnvPolicy)
+}
+
+export function isUiTraceControl(value: string): value is UiTraceControl {
+  return uiTraceControls.includes(value as UiTraceControl)
+}
+
+export function isUiTraceLevel(value: string): value is UiTraceLevel {
+  return uiTraceLevels.includes(value as UiTraceLevel)
+}
+
+export function isUiTraceScenario(value: string): value is UiTraceScenario {
+  return uiTraceScenarios.includes(value as UiTraceScenario)
 }

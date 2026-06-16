@@ -1,5 +1,13 @@
 import { join } from "node:path"
-import { defaultConfig, isTargetEnvPolicy, isWorkloadName, type HarnessConfig } from "../../../core/config.ts"
+import {
+  defaultConfig,
+  isTargetEnvPolicy,
+  isUiTraceControl,
+  isUiTraceLevel,
+  isUiTraceScenario,
+  isWorkloadName,
+  type HarnessConfig,
+} from "../../../core/config.ts"
 import { type ResourceSample, type RunManifest, type RunSummary, type SnapshotEvent } from "../../../core/run.ts"
 import {
   type RunnerAPI,
@@ -178,6 +186,8 @@ export function runnerConfigToHarnessConfig(input: RunnerConfig): HarnessConfig 
   const targetEnvPolicy = input.target.env_policy?.mode
   if (targetEnvPolicy && !isTargetEnvPolicy(targetEnvPolicy)) throw new Error(`invalid target env policy ${targetEnvPolicy}`)
   const defaults = defaultConfig()
+  const uiTraceLevels = (input.ui_trace?.trace_levels ?? []).filter(isUiTraceLevel)
+  const uiTraceScenarios = (input.ui_trace?.scenarios ?? []).filter(isUiTraceScenario)
   return {
     ...defaults,
     workload: input.workload,
@@ -199,11 +209,23 @@ export function runnerConfigToHarnessConfig(input: RunnerConfig): HarnessConfig 
     file_count: input.file_count ?? defaults.file_count,
     file_size_kb: input.file_size_kb ?? defaults.file_size_kb,
     sample_ms: input.sample_ms ?? defaults.sample_ms,
+    serve_start_timeout_ms: input.serve_start_timeout_ms ?? defaults.serve_start_timeout_ms,
     cdp_metrics: input.cdp_metrics ?? Boolean(input.cdp_endpoint),
     ...(input.cdp_endpoint ? { cdp_endpoint: input.cdp_endpoint } : {}),
     cdp_timeout_ms: input.cdp_timeout_ms ?? defaults.cdp_timeout_ms,
     electron_sidecar_commands: input.electron_sidecar_commands ?? defaults.electron_sidecar_commands,
+    ui_trace_control:
+      input.ui_trace?.control && isUiTraceControl(input.ui_trace.control)
+        ? input.ui_trace.control
+        : defaults.ui_trace_control,
+    ui_trace_levels: uiTraceLevels.length > 0 ? uiTraceLevels : defaults.ui_trace_levels,
+    ui_trace_scenarios: uiTraceScenarios.length > 0 ? uiTraceScenarios : defaults.ui_trace_scenarios,
+    ui_trace_scenario_budget_ms: input.ui_trace?.scenario_budget_ms ?? defaults.ui_trace_scenario_budget_ms,
+    runtime_trace_packs: input.runtime_trace?.pack_ids ?? defaults.runtime_trace_packs,
+    runtime_trace_symptoms: input.runtime_trace?.symptoms ?? defaults.runtime_trace_symptoms,
+    ...(input.resource_profile ? { resource_profile: input.resource_profile } : {}),
     ...(input.agent_improvement_scope ? { agent_improvement_scope: input.agent_improvement_scope } : {}),
+    ...(input.agent_workflow_id ? { agent_workflow_id: input.agent_workflow_id } : {}),
     ...(input.target.kind === "self-profile" ? { version_label: "self-profile" } : {}),
   }
 }
