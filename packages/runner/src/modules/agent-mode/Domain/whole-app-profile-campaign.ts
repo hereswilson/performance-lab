@@ -1236,6 +1236,26 @@ function coverageLedgerForWorkflows(
       follow_up: surface.skip_follow_up ?? skippedSurfaceFollowUp(surface.kind),
     })
   }
+  const resourceProfiles = resourceProfileMatrix(request)
+  const blindSpots = [
+    {
+      id: "runtime-source-coverage",
+      status: "not-measured",
+      reason: "plan-whole-app-campaign does not execute the target or collect runtime source coverage",
+      follow_up: "run selected workloads, then compare loaded files, routes, spans, and source coverage where available",
+    },
+    ...(uiSourceSurfaces(sourceSurfaces).length > 0
+      ? [
+          {
+            id: "ui-interaction-coverage",
+            status: "not-measured",
+            reason: "plan-whole-app-campaign does not drive interactive UI workflows or collect renderer traces",
+            follow_up:
+              "use ui_trace_strategy to run explicit local UI control, synthesize scenarios, record traces, and drill down stable hot paths",
+          },
+        ]
+      : []),
+  ]
 
   return {
     schema_version: 1,
@@ -1247,27 +1267,31 @@ function coverageLedgerForWorkflows(
     discovered_surfaces: discoveredSurfaces,
     selected_workloads: selectedWorkloads,
     skipped_surfaces: skippedSurfaces,
-    resource_profile_matrix: resourceProfileMatrix(request),
+    resource_profile_matrix: resourceProfiles,
     platform_matrix: platformMatrixForWorkflows(workflows),
-    blind_spots: [
-      {
-        id: "runtime-source-coverage",
-        status: "not-measured",
-        reason: "plan-whole-app-campaign does not execute the target or collect runtime source coverage",
-        follow_up: "run selected workloads, then compare loaded files, routes, spans, and source coverage where available",
+    blind_spots: blindSpots,
+    coverage_rollup: {
+      schema_version: 1,
+      status: selectedWorkloads.length > 0 ? "planned" : "gaps-require-planning",
+      planned_workloads: {
+        total: selectedWorkloads.length,
+        completed: 0,
+        pending: selectedWorkloads.length,
+        completion_ratio: 0,
+        pending_workflow_ids: selectedWorkloads.map((workload) => workload.workflow_id).sort(),
+        completed_workflow_ids: [],
       },
-      ...(uiSourceSurfaces(sourceSurfaces).length > 0
-        ? [
-            {
-              id: "ui-interaction-coverage",
-              status: "not-measured",
-              reason: "plan-whole-app-campaign does not drive interactive UI workflows or collect renderer traces",
-              follow_up:
-                "use ui_trace_strategy to run explicit local UI control, synthesize scenarios, record traces, and drill down stable hot paths",
-            },
-          ]
-        : []),
-    ],
+      skipped_surfaces: {
+        total: skippedSurfaces.length,
+      },
+      blind_spots: {
+        total: blindSpots.length,
+        open: blindSpots.length,
+      },
+      resource_profiles: {
+        total: resourceProfiles.length,
+      },
+    },
   }
 }
 

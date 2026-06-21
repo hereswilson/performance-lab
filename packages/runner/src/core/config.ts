@@ -133,6 +133,7 @@ export type HarnessConfig = {
   ui_trace_scenario_budget_ms: number
   runtime_trace_packs: string[]
   runtime_trace_symptoms: string[]
+  assessments?: unknown
   resource_profile?: RunnerResourceProfile
   agent_improvement_scope?: {
     source_root: string

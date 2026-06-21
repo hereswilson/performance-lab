@@ -3,6 +3,7 @@ import {
   type AgentTask,
   type EvidenceRecord,
   type ModelEvaluationArtifact,
+  type RunAssessmentArtifact,
   type RunnerArtifactRef,
   parseAgentRepairAttempt,
   runArtifactCatalog,
@@ -39,6 +40,7 @@ export type AgentRunContext = {
   agent_tasks: AgentTask[]
   agent_attempts: AgentRepairAttempt[]
   model_evaluations: ModelEvaluationArtifact[]
+  assessments?: RunAssessmentArtifact
   run_events?: RunEvent[]
 }
 
@@ -403,6 +405,7 @@ export const agentInterfaceToolHandlers = {
     agent_tasks: [...context.agent_tasks],
     agent_attempts: [...context.agent_attempts],
     model_evaluations: [...context.model_evaluations],
+    ...(context.assessments ? { assessments: cloneAssessments(context.assessments) } : {}),
     ...(context.run_events ? { run_events: [...context.run_events] } : {}),
   }),
   readAgentSession: async (context, input) => agentSession(context, input),
@@ -482,6 +485,7 @@ export function createStaticAgentInterfaceToolRuntime(input: AgentRunContext): A
     agent_tasks: [...input.agent_tasks],
     agent_attempts: [...input.agent_attempts],
     model_evaluations: [...input.model_evaluations],
+    ...(input.assessments ? { assessments: cloneAssessments(input.assessments) } : {}),
     ...(input.run_events ? { run_events: [...input.run_events] } : {}),
   }
 
@@ -593,6 +597,7 @@ export function createStaticAgentRunQuerySurface(input: AgentRunContext): AgentR
     agent_tasks: [...input.agent_tasks],
     agent_attempts: [...input.agent_attempts],
     model_evaluations: [...input.model_evaluations],
+    ...(input.assessments ? { assessments: cloneAssessments(input.assessments) } : {}),
     ...(input.run_events ? { run_events: [...input.run_events] } : {}),
   }
 
@@ -611,8 +616,20 @@ export function createStaticAgentRunQuerySurface(input: AgentRunContext): AgentR
       agent_tasks: [...context.agent_tasks],
       agent_attempts: [...context.agent_attempts],
       model_evaluations: [...context.model_evaluations],
+      ...(context.assessments ? { assessments: cloneAssessments(context.assessments) } : {}),
       ...(context.run_events ? { run_events: [...context.run_events] } : {}),
     }),
+  }
+}
+
+function cloneAssessments(assessments: RunAssessmentArtifact): RunAssessmentArtifact {
+  return {
+    ...assessments,
+    entries: assessments.entries.map((entry) => ({
+      ...entry,
+      evidence_refs: [...entry.evidence_refs],
+      notes: [...entry.notes],
+    })),
   }
 }
 

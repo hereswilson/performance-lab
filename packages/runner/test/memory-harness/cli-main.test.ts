@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { printSummary, runCli, runConfigured, runConfiguredResult } from "../../src/cli/main"
 import { defaultConfig, type HarnessConfig } from "../../src/core/config"
 import { type RunSummary } from "../../src/core/run"
+import { runAssessmentDefinitions } from "../../src/contracts/index.ts"
 import { createDiagnosisArtifact } from "../../src/contracts/diagnosis.ts"
 import {
   createAgentCapabilityManifest,
@@ -1273,6 +1274,7 @@ describe("memory harness CLI main", () => {
           output_dir: outputDir,
           max_mutation_scope: "read-only",
           calls: [
+            { id: "context", name: "readRunContext" },
             { id: "evidence", name: "readEvidence", request: { finding_id: "summary-alias-regression" } },
             { id: "baseline", name: "compareBaseline" },
           ],
@@ -1288,6 +1290,18 @@ describe("memory harness CLI main", () => {
         real_protocol_support: false,
         max_mutation_scope: "read-only",
         calls: [
+          {
+            id: "context",
+            name: "readRunContext",
+            mode: "read-only",
+            status: "pass",
+            result: {
+              assessments: {
+                purpose: "run-assessments",
+                entries: expect.arrayContaining([expect.objectContaining({ id: "resources", status: "supported" })]),
+              },
+            },
+          },
           {
             id: "evidence",
             name: "readEvidence",
@@ -1306,7 +1320,7 @@ describe("memory harness CLI main", () => {
           },
         ],
       })
-      expect(result.metrics.tool_calls).toBe(2)
+      expect(result.metrics.tool_calls).toBe(3)
       expect(result.metrics.response_bytes).toBeGreaterThan(0)
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -1476,6 +1490,9 @@ describe("memory harness CLI main", () => {
       ])
       expect(orientation.code_mode_packet.artifact_refs.map((artifact: { name: string }) => artifact.name)).toContain(
         "evidence.jsonl",
+      )
+      expect(orientation.code_mode_packet.artifact_refs.map((artifact: { name: string }) => artifact.name)).toContain(
+        "assessments.json",
       )
       expect(await readFile(join(outputDir, "agent-attempts.jsonl"), "utf8")).toBe(attemptsBefore)
       expect(await Bun.file(join(outputDir, "agent-reviews.jsonl")).exists()).toBe(false)
@@ -1843,6 +1860,9 @@ describe("memory harness CLI main", () => {
         "compare-baseline",
         "plan-source-context",
       ])
+      expect(plan.code_mode_packet.artifact_refs.map((artifact: { name: string }) => artifact.name)).toContain(
+        "assessments.json",
+      )
       expect(plan.attempt_request_requirements).toEqual({
         schema_version: 1,
         adapter_mode: ["scripted", "command"],
@@ -2128,6 +2148,23 @@ describe("memory harness CLI main", () => {
           schema_version: 1,
           status: "next-probe-ready",
           completed_workloads: ["package-test"],
+          coverage_rollup: {
+            schema_version: 1,
+            status: "in-progress",
+            planned_workloads: {
+              total: 2,
+              completed: 1,
+              pending: 1,
+              completion_ratio: 0.5,
+            },
+            skipped_surfaces: {
+              total: 1,
+            },
+            blind_spots: {
+              total: 1,
+              open: 1,
+            },
+          },
           next_workload: {
             workflow_id: "package-verify",
             surface_id: "package-script:verify",
@@ -2592,6 +2629,23 @@ describe("memory harness CLI main", () => {
       const runtimeCoverage = ledger.blind_spots.find((spot: any) => spot.id === "runtime-source-coverage")
       expect(ledger.schema_version).toBe(1)
       expect(ledger.status).toBe("plan-only")
+      expect(ledger.coverage_rollup).toMatchObject({
+        schema_version: 1,
+        status: "planned",
+        planned_workloads: {
+          total: 4,
+          completed: 0,
+          pending: 4,
+          completion_ratio: 0,
+        },
+        skipped_surfaces: {
+          total: 0,
+        },
+        blind_spots: {
+          total: 2,
+          open: 2,
+        },
+      })
       expect(discoveredDev.command).toBe("bun run dev")
       expect(selectedTest.workflow_id).toBe("package-test")
       expect(selectedDev.workflow_id).toBe("package-dev")
@@ -3829,6 +3883,213 @@ describe("memory harness CLI main", () => {
     }
   })
 
+  test("proves the universal black-box target path across language and server fixtures", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-cross-language-targets-"))
+
+    try {
+      const fixtures = await createCrossLanguageTargetFixtures(root)
+      const results: Array<{ id: string; status: "passed" | "skipped"; reason?: string }> = []
+
+      for (const fixture of fixtures) {
+        if (fixture.status === "skipped") {
+          results.push({ id: fixture.id, status: "skipped", reason: fixture.reason })
+          continue
+        }
+
+        const outputRoot = join(root, "runs", fixture.id)
+        const requestPath = join(root, `${fixture.id}-target-config.json`)
+        const request = targetImproveRequest(root, {
+          target: {
+            id: fixture.id,
+            kind: "desktop",
+            command: fixture.command,
+            args: fixture.args,
+            cwd: fixture.cwd,
+          },
+          measurement: {
+            output_root: outputRoot,
+            mode: "speed",
+            duration_ms: 0,
+            sample_ms: 10_000,
+            assessments: {
+              resources: { enabled: true },
+              correctness: { enabled: true },
+              security: { enabled: true },
+              agent_safety: { enabled: true },
+            },
+          },
+          improvement_scope: {
+            source_root: fixture.cwd,
+            allowed_paths: ["src"],
+          },
+        })
+
+        await writeFile(requestPath, JSON.stringify(request))
+
+        const dryRunLines: string[] = []
+        await runCli(["agent", "improve-target", "--dry-run", requestPath], undefined, (line) =>
+          dryRunLines.push(line),
+        )
+        const dryRun = JSON.parse(dryRunLines.join("\n"))
+        expect(dryRun).toMatchObject({
+          schema_version: 1,
+          product: "performance-lab",
+          purpose: "agent-target-improvement-plan",
+          status: "ready",
+          target: {
+            id: fixture.id,
+            kind: "desktop",
+            command: fixture.command,
+            args_count: fixture.args.length,
+          },
+          safety: {
+            no_execution: true,
+            writes_files: false,
+            telemetry_default: "off",
+            autonomous_repair_enabled: false,
+          },
+          target_support: {
+            status: "supported",
+            scope: "any-declared-local-command-app",
+            safety: {
+              target_execution: false,
+              provider_execution: false,
+              repair_execution: false,
+              telemetry_export: false,
+            },
+          },
+        })
+        expect(await pathExists(outputRoot)).toBe(false)
+
+        const runLines: string[] = []
+        await runCli(["agent", "run-target", "--execute", requestPath], undefined, (line) => runLines.push(line))
+        const runReport = JSON.parse(runLines.join("\n"))
+        const outputDir = runReport.run.output_dir
+        expect(runReport).toMatchObject({
+          schema_version: 1,
+          product: "performance-lab",
+          purpose: "agent-target-run",
+          status: "completed",
+          target: {
+            id: fixture.id,
+            kind: "desktop",
+            command: fixture.command,
+            args_count: fixture.args.length,
+          },
+          safety: {
+            target_execution_explicit: true,
+            provider_execution: false,
+            repair_execution: false,
+            autonomous_repair_enabled: false,
+            telemetry_default: "off",
+          },
+          run: {
+            workload: "electron-pressure",
+            agent_artifacts: {
+              agent_attempts: 0,
+            },
+          },
+          next: {
+            workflow: ["agent orient", "agent plan-next"],
+          },
+        })
+        expect(await pathExists(outputDir)).toBe(true)
+
+        const summary = JSON.parse(await readFile(join(outputDir, "summary.json"), "utf8"))
+        expect(summary).toMatchObject({
+          workload: "electron-pressure",
+          repo_dir: fixture.cwd,
+          evidence_records: 0,
+          agent_tasks: 0,
+        })
+
+        const manifest = JSON.parse(await readFile(join(outputDir, "manifest.json"), "utf8"))
+        expect(manifest.config).toMatchObject({
+          desktop_command: fixture.command,
+          desktop_args: fixture.args,
+          agent_improvement_scope: {
+            source_root: fixture.cwd,
+            allowed_paths: ["src"],
+          },
+        })
+
+        const runEvents = parseJsonl(await readFile(join(outputDir, "run-events.jsonl"), "utf8"))
+        expect(runEvents.map((event: { event?: string }) => event.event)).toEqual(
+          expect.arrayContaining(["run.started", "run.finished"]),
+        )
+
+        const steps = parseJsonl(await readFile(join(outputDir, "steps.jsonl"), "utf8"))
+        expect(steps.map((step: { step?: string }) => step.step)).toEqual(
+          expect.arrayContaining(["electron-pressure.started", "electron-pressure.stopped"]),
+        )
+
+        const assessments = JSON.parse(await readFile(join(outputDir, "assessments.json"), "utf8"))
+        expect(assessments).toMatchObject({
+          schema_version: 1,
+          product: "performance-lab",
+          purpose: "run-assessments",
+          run_id: summary.run_id,
+        })
+        expect(assessments.entries.map((entry: { id: string }) => entry.id)).toEqual(
+          expect.arrayContaining(["resources", "correctness", "security", "agent_safety"]),
+        )
+        expect(await readFile(join(outputDir, "agent-attempts.jsonl"), "utf8")).toBe("")
+
+        const orientLines: string[] = []
+        await runCli(["agent", "orient", outputDir], undefined, (line) => orientLines.push(line))
+        const orientation = JSON.parse(orientLines.join("\n"))
+        expect(orientation).toMatchObject({
+          schema_version: 1,
+          product: "performance-lab",
+          purpose: "agent-orientation",
+          output_dir: outputDir,
+          safety: {
+            autonomous_repair_default: false,
+            run_mode_tools_enabled_in_gateway: false,
+            max_recommended_mutation_scope: "read-only",
+          },
+        })
+        expect(orientation.readable_artifacts.map((artifact: { name: string }) => artifact.name)).toEqual(
+          expect.arrayContaining(["summary.json", "run-events.jsonl", "assessments.json"]),
+        )
+
+        const planLines: string[] = []
+        await runCli(["agent", "plan-next", outputDir], undefined, (line) => planLines.push(line))
+        const nextPlan = JSON.parse(planLines.join("\n"))
+        expect(nextPlan).toMatchObject({
+          schema_version: 1,
+          product: "performance-lab",
+          purpose: "agent-next-plan",
+          output_dir: outputDir,
+          status: "no-action",
+          autonomy: {
+            execution_mode: "external-agent-handoff",
+            autonomous_repair_enabled: false,
+            real_protocol_support: false,
+          },
+        })
+        expect(JSON.stringify(nextPlan)).not.toContain("attempt_request_template")
+
+        results.push({ id: fixture.id, status: "passed" })
+      }
+
+      expect(results).toEqual(
+        expect.arrayContaining([
+          { id: "javascript-cli", status: "passed" },
+          { id: "local-http-server", status: "passed" },
+          expect.objectContaining({ id: "node-cli" }),
+          expect.objectContaining({ id: "python-cli" }),
+          expect.objectContaining({ id: "go-cli" }),
+        ]),
+      )
+      expect(results.find((result) => result.id === "node-cli")?.status).toMatch(/passed|skipped/)
+      expect(results.find((result) => result.id === "python-cli")?.status).toMatch(/passed|skipped/)
+      expect(results.find((result) => result.id === "go-cli")?.status).toMatch(/passed|skipped/)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   test("materializes whole-app coverage ledger metadata after target runs", async () => {
     const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-run-target-ledger-"))
     const targetDir = join(root, "target-app")
@@ -3908,6 +4169,23 @@ describe("memory harness CLI main", () => {
         schema_version: 1,
         status: "plan-only",
         completed_workloads: ["package-lint"],
+        coverage_rollup: {
+          schema_version: 1,
+          status: "in-progress",
+          planned_workloads: {
+            total: 2,
+            completed: 1,
+            pending: 1,
+            completion_ratio: 0.5,
+          },
+          skipped_surfaces: {
+            total: 0,
+          },
+          blind_spots: {
+            total: 0,
+            open: 0,
+          },
+        },
         selected_workloads: [
           expect.objectContaining({ workflow_id: "package-lint" }),
           expect.objectContaining({ workflow_id: "package-typecheck" }),
@@ -5465,6 +5743,162 @@ function targetImproveRequest(root: string, overrides: Record<string, any> = {})
   }
 }
 
+type CrossLanguageTargetFixture =
+  | {
+      id: string
+      status: "ready"
+      cwd: string
+      command: string
+      args: string[]
+    }
+  | {
+      id: string
+      status: "skipped"
+      reason: string
+    }
+
+async function createCrossLanguageTargetFixtures(root: string): Promise<CrossLanguageTargetFixture[]> {
+  const javascriptCli = await writeTargetFixture(root, "javascript-cli", {
+    script_path: ["src", "app.js"],
+    contents: `
+setTimeout(() => process.exit(0), 750)
+process.on("SIGTERM", () => process.exit(0))
+`,
+    command: process.execPath,
+    args: ["src/app.js"],
+  })
+
+  const nodeCommand = await firstAvailableCommand([
+    { command: "node", version_args: ["--version"], run_prefix_args: [] },
+  ])
+  const nodeCli = nodeCommand
+    ? await writeTargetFixture(root, "node-cli", {
+        script_path: ["src", "app.js"],
+        contents: `
+setTimeout(() => process.exit(0), 750)
+process.on("SIGTERM", () => process.exit(0))
+`,
+        command: nodeCommand.command,
+        args: [...nodeCommand.run_prefix_args, "src/app.js"],
+      })
+    : ({ id: "node-cli", status: "skipped", reason: "node toolchain unavailable" } satisfies CrossLanguageTargetFixture)
+
+  const httpServer = await writeTargetFixture(root, "local-http-server", {
+    script_path: ["src", "server.js"],
+    contents: `
+const http = require("node:http")
+const server = http.createServer((_, response) => response.end("ok"))
+server.listen(0, "127.0.0.1")
+process.on("SIGTERM", () => server.close(() => process.exit(0)))
+setTimeout(() => server.close(() => process.exit(0)), 750)
+`,
+    command: process.execPath,
+    args: ["src/server.js"],
+  })
+
+  const pythonCommand = await firstAvailableCommand([
+    { command: "python", version_args: ["--version"], run_prefix_args: [] },
+    { command: "python3", version_args: ["--version"], run_prefix_args: [] },
+    { command: "py", version_args: ["-3", "--version"], run_prefix_args: ["-3"] },
+  ])
+  const pythonCli = pythonCommand
+    ? await writeTargetFixture(root, "python-cli", {
+        script_path: ["src", "app.py"],
+        contents: `
+import signal
+import sys
+import time
+
+def stop(_signum, _frame):
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, stop)
+time.sleep(0.75)
+`,
+        command: pythonCommand.command,
+        args: [...pythonCommand.run_prefix_args, "src/app.py"],
+      })
+    : ({ id: "python-cli", status: "skipped", reason: "python toolchain unavailable" } satisfies CrossLanguageTargetFixture)
+
+  const goCli = (await commandSucceeds("go", ["version"]))
+    ? await writeTargetFixture(root, "go-cli", {
+        script_path: ["src", "main.go"],
+        contents: `
+package main
+
+import "time"
+
+func main() {
+	time.Sleep(750 * time.Millisecond)
+}
+`,
+        command: "go",
+        args: ["run", "src/main.go"],
+      })
+    : ({ id: "go-cli", status: "skipped", reason: "go toolchain unavailable" } satisfies CrossLanguageTargetFixture)
+
+  return [javascriptCli, nodeCli, httpServer, pythonCli, goCli]
+}
+
+async function writeTargetFixture(
+  root: string,
+  id: string,
+  input: {
+    script_path: string[]
+    contents: string
+    command: string
+    args: string[]
+  },
+): Promise<CrossLanguageTargetFixture> {
+  const cwd = join(root, id)
+  const scriptPath = join(cwd, ...input.script_path)
+  await mkdir(join(cwd, "src"), { recursive: true })
+  await writeFile(scriptPath, input.contents.trimStart())
+  return {
+    id,
+    status: "ready",
+    cwd,
+    command: input.command,
+    args: input.args,
+  }
+}
+
+async function firstAvailableCommand(
+  commands: Array<{ command: string; version_args: string[]; run_prefix_args: string[] }>,
+) {
+  for (const command of commands) {
+    if (await commandSucceeds(command.command, command.version_args)) {
+      return { command: command.command, run_prefix_args: command.run_prefix_args }
+    }
+  }
+  return undefined
+}
+
+async function commandSucceeds(command: string, args: string[]) {
+  try {
+    return (await Bun.spawn([command, ...args], { stdout: "ignore", stderr: "ignore" }).exited.catch(() => 1)) === 0
+  } catch {
+    return false
+  }
+}
+
+async function pathExists(path: string) {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function parseJsonl(source: string) {
+  return source
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+}
+
 async function writeCampaignRunArtifacts(outputDir: string, summary: RunSummary, config: HarnessConfig) {
   await mkdir(outputDir, { recursive: true })
   await writeFile(
@@ -5591,6 +6025,41 @@ async function writeAgentToolGatewayFixture(outputDir: string) {
     } satisfies RunSummary),
   )
   await writeFile(join(outputDir, "summary.md"), "# Tool gateway run\n")
+  await writeFile(
+    join(outputDir, "assessments.json"),
+    JSON.stringify({
+      schema_version: 1,
+      product: "performance-lab",
+      purpose: "run-assessments",
+      run_id: "tool-gateway-run",
+      output_dir: outputDir,
+      generated_at: "2026-06-13T00:01:00.000Z",
+      measurement_mode: "combined",
+      entries: runAssessmentDefinitions.map((assessment) => ({
+        id: assessment.id,
+        title: assessment.title,
+        profile: assessment.default_profile,
+        requested: assessment.id === "resources",
+        status:
+          assessment.id === "resources"
+            ? "supported"
+            : assessment.id === "correctness" || assessment.id === "compatibility"
+              ? "partial"
+              : assessment.id === "security" || assessment.id === "observability" || assessment.id === "supply_chain"
+                ? "unknown"
+                : "skipped",
+        summary: `${assessment.title} fixture status.`,
+        evidence_refs:
+          assessment.id === "resources"
+            ? ["resources.jsonl", "summary.json#resource_samples"]
+            : assessment.id === "correctness"
+              ? ["manifest.json#agent_improvement_scope"]
+              : [],
+        notes: [],
+        ...(assessment.id === "security" ? { active_checks_enabled: false } : {}),
+      })),
+    }),
+  )
   await writeEmptyRequiredRunStreams(outputDir)
   await writeFile(
     join(outputDir, "evidence.jsonl"),

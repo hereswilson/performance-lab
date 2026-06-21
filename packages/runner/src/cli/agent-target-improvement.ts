@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
+import { coverageLedgerWithRollup } from "./coverage-ledger-rollup.ts"
 import {
   createTargetAppSupportPlan,
   normalizeRunnerResourceProfile,
@@ -222,17 +223,17 @@ function coverageLedgerForCompletedRun(
   ledger: NonNullable<TargetAppConfig["coverage_ledger"]>,
   workflowId: string | undefined,
 ): NonNullable<TargetAppConfig["coverage_ledger"]> {
-  if (!workflowId) return ledger
+  if (!workflowId) return coverageLedgerWithRollup(ledger)
   const completed = new Set<string>()
   for (const item of ledger.completed_workloads ?? []) {
     if (typeof item === "string") completed.add(item)
     if (isRecord(item) && typeof item.workflow_id === "string") completed.add(item.workflow_id)
   }
   completed.add(workflowId)
-  return {
+  return coverageLedgerWithRollup({
     ...ledger,
     completed_workloads: [...completed].sort(),
-  }
+  })
 }
 
 function normalizeEnvPolicy(

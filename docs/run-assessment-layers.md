@@ -35,6 +35,26 @@ Active security checks require explicit opt-in. Passive local checks can be plan
 
 Assessment results are represented by the optional `assessments.json` artifact. The artifact is `review-before-sharing` because it may include target labels, local paths, package names, endpoint names, policy decisions, and evidence references.
 
+## Supported Passive Results
+
+Completed runs write passive `assessments.json` results from local run artifacts.
+Every assessment catalog entry receives one explicit status:
+
+- `supported`
+- `warning`
+- `failed`
+- `partial`
+- `skipped`
+- `unknown`
+
+The passive generator can cite existing run evidence such as `summary.json`,
+`resources.jsonl`, `run-events.jsonl`, `evidence.jsonl`, and
+`manifest.json#agent_improvement_scope`. It does not execute target tests,
+providers, active scanners, telemetry export, network checks, or source
+mutation. Deeper security, supply-chain, compatibility, accessibility, and UI
+quality checks remain separate roadmap work and must stay opt-in when they can
+touch external services or sensitive target behavior.
+
 ## Target Config Shape
 
 ```json
@@ -69,7 +89,6 @@ Active security checks must be declared explicitly:
 
 ## Deferred Implementation Work
 
-- Generate first `assessments.json` results from existing correctness, resource, security, reliability, and agent-safety evidence.
 - Add passive secrets/config checks inside declared allowed paths.
 - Add SBOM generation and optional vulnerability database checks.
 - Add observability-quality checks for declared OpenTelemetry signals without exporting telemetry by default.

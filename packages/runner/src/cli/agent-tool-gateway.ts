@@ -6,6 +6,7 @@ import {
   parseAgentRepairAttempt,
   parseEvidenceRecord,
   parseModelEvaluationArtifact,
+  parseRunAssessmentArtifact,
   runArtifactCatalog,
   type RunnerArtifactRef,
 } from "../contracts/index.ts"
@@ -153,7 +154,7 @@ async function appendOnlyTool(toolName: AgentInterfaceToolName, request: LocalAg
 
 async function readAgentRunContext(outputDir: string) {
   const store = createJsonlArtifactStore(outputDir)
-  const [summary, evidence, agentTasks, agentAttempts, modelEvaluations, runEvents] = await Promise.all([
+  const [summary, evidence, agentTasks, agentAttempts, modelEvaluations, runEvents, assessments] = await Promise.all([
     readSummary(outputDir),
     store.readEvidence(),
     store.readAgentTasks(),
@@ -163,6 +164,7 @@ async function readAgentRunContext(outputDir: string) {
       if ((error as { code?: string }).code === "ENOENT") return []
       throw error
     }),
+    readOptionalJson(join(outputDir, "assessments.json"), parseRunAssessmentArtifact),
   ])
   return {
     output_dir: outputDir,
@@ -171,12 +173,22 @@ async function readAgentRunContext(outputDir: string) {
     agent_tasks: agentTasks.map(parseAgentTask),
     agent_attempts: agentAttempts.map(parseAgentRepairAttempt),
     model_evaluations: modelEvaluations.map(parseModelEvaluationArtifact),
+    ...(assessments ? { assessments } : {}),
     run_events: runEvents,
   }
 }
 
 async function readSummary(outputDir: string): Promise<RunSummary> {
   return parseRunSummary(JSON.parse(await readFile(join(outputDir, "summary.json"), "utf8")) as unknown)
+}
+
+async function readOptionalJson<A>(path: string, parse: (value: unknown) => A): Promise<A | undefined> {
+  try {
+    return parse(JSON.parse(await readFile(path, "utf8")) as unknown)
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return undefined
+    throw error
+  }
 }
 
 function readLocalAgentToolRequest(value: unknown): LocalAgentToolRequest {

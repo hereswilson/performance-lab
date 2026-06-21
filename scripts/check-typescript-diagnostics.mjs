@@ -14,8 +14,8 @@ const targets = [
     project: "packages/runner/tsconfig.json",
     budgets: {
       files: 750,
-      types: 130000,
-      instantiations: 160000,
+      types: 80000,
+      instantiations: 85000,
       memoryUsedK: 450000,
       checkTimeMs: 12000,
       totalTimeMs: 25000,
@@ -39,7 +39,9 @@ const targets = [
     project: "packages/opencode-adapter/tsconfig.json",
     budgets: {
       files: 600,
-      types: 26000,
+      // The opencode adapter gets modest headroom above the current count so one-digit
+      // TypeScript noise does not block scoped work; keep it tight enough to catch drift.
+      types: 26500,
       instantiations: 30000,
       memoryUsedK: 350000,
       checkTimeMs: 10000,

@@ -8,6 +8,7 @@ import {
   createStaticAgentInterfaceToolRuntime,
   createAgentInterfaceToolContract,
   replayAgentInterfaceToolDiagnosis,
+  type AgentRunContext,
 } from "../src/modules/agent-mode/PublicAPI/index.ts"
 import {
   createAgentTask,
@@ -159,6 +160,18 @@ describe("agent interface protocol-neutral tool contract", () => {
     expect(session.next_actions).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "repair-feasibility" })]))
     expect(session.tools.map((tool) => tool.name)).toContain("queryEvidence")
 
+    const context = await runtime.call("readRunContext", { output_dir: "/runs/summary" })
+    expect(context.assessments).toMatchObject({
+      schema_version: 1,
+      purpose: "run-assessments",
+      entries: expect.arrayContaining([
+        expect.objectContaining({
+          id: "security",
+          status: "unknown",
+        }),
+      ]),
+    })
+
     const query = await runtime.call("queryEvidence", {
       output_dir: "/runs/summary",
       query: "alias failing tests",
@@ -283,7 +296,7 @@ describe("agent interface protocol-neutral tool contract", () => {
   })
 })
 
-function runContext() {
+function runContext(): AgentRunContext {
   const evidence = summaryAliasEvidence()
   return {
     output_dir: "/runs/summary",
@@ -321,6 +334,28 @@ function runContext() {
         },
       }),
     ],
+    assessments: {
+      schema_version: 1,
+      product: "performance-lab",
+      purpose: "run-assessments",
+      run_id: "run-1",
+      output_dir: "/runs/summary",
+      generated_at: "2026-06-13T00:01:00.000Z",
+      measurement_mode: "combined",
+      entries: [
+        {
+          id: "security",
+          title: "Security",
+          profile: "passive",
+          requested: true,
+          status: "unknown",
+          summary: "Passive security assessment was requested, but passive checks are not implemented yet.",
+          evidence_refs: [],
+          notes: [],
+          active_checks_enabled: false,
+        },
+      ],
+    },
   }
 }
 

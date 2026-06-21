@@ -9,10 +9,15 @@ export const runAssessmentIds = [
   "compatibility",
   "accessibility",
   "agent_safety",
-]
+] as const
+
+export type RunAssessmentId = (typeof runAssessmentIds)[number]
+export const runAssessmentStatuses = ["supported", "warning", "failed", "partial", "skipped", "unknown"] as const
+export type RunAssessmentStatus = (typeof runAssessmentStatuses)[number]
 
 type AssessmentDefinition = {
-  id: string
+  id: RunAssessmentId
+  title: string
   default_profile: string
   profiles: string[]
   active_requires_explicit_opt_in: boolean
@@ -152,6 +157,29 @@ export const runAssessmentDefinitions: AssessmentDefinition[] = [
   },
 ]
 
+export type RunAssessmentEntry = {
+  id: RunAssessmentId
+  title: string
+  profile: string
+  requested: boolean
+  status: RunAssessmentStatus
+  summary: string
+  evidence_refs: string[]
+  notes: string[]
+  active_checks_enabled?: boolean
+}
+
+export type RunAssessmentArtifact = {
+  schema_version: 1
+  product: "performance-lab"
+  purpose: "run-assessments"
+  run_id: string
+  output_dir: string
+  generated_at: string
+  measurement_mode: "memory" | "speed" | "combined"
+  entries: RunAssessmentEntry[]
+}
+
 export function validateRunAssessmentPlan(value: unknown): string[] {
   if (value === undefined) return []
   if (!isObject(value)) return ["assessments must be an object"]
@@ -164,12 +192,63 @@ export function createRunAssessmentPlan(value: unknown): Record<string, unknown>
   return (value ?? {}) as Record<string, unknown>
 }
 
+export function validateRunAssessmentArtifact(value: unknown): string[] {
+  if (!isObject(value)) return ["run assessment artifact must be an object"]
+  return [
+    ...literal(value.schema_version, "schema_version", 1),
+    ...literal(value.product, "product", "performance-lab"),
+    ...literal(value.purpose, "purpose", "run-assessments"),
+    ...requiredString(value, "run_id"),
+    ...requiredString(value, "output_dir"),
+    ...requiredString(value, "generated_at"),
+    ...oneOf(value.measurement_mode, "measurement_mode", ["memory", "speed", "combined"]),
+    ...validateAssessmentEntries(value.entries),
+  ]
+}
+
+export function parseRunAssessmentArtifact(value: unknown): RunAssessmentArtifact {
+  const violations = validateRunAssessmentArtifact(value)
+  if (violations.length > 0) throw new Error(`invalid run assessment artifact: ${violations.join("; ")}`)
+  return value as RunAssessmentArtifact
+}
+
 export function enabledRunAssessmentIds(plan: unknown): string[] {
   const input = isObject(plan) ? plan : {}
   return runAssessmentIds.filter((id) => {
     const config = input[id]
     return isObject(config) && config.enabled === true
   })
+}
+
+function validateAssessmentEntries(value: unknown): string[] {
+  if (!Array.isArray(value)) return ["entries must be an array"]
+  const counts = new Map<RunAssessmentId, number>()
+  for (const entry of value) {
+    if (isObject(entry) && isRunAssessmentId(entry.id)) counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1)
+  }
+  return [
+    ...value.flatMap((entry, index) => validateAssessmentEntry(entry, index)),
+    ...runAssessmentIds.filter((id) => !counts.has(id)).map((id) => `entries missing ${id}`),
+    ...[...counts.entries()].filter(([, count]) => count > 1).map(([id]) => `entries duplicate ${id}`),
+  ]
+}
+
+function validateAssessmentEntry(value: unknown, index: number): string[] {
+  const path = `entries[${index}]`
+  if (!isObject(value)) return [`${path} must be an object`]
+  return [
+    ...oneOf(value.id, `${path}.id`, runAssessmentIds),
+    ...requiredString(value, `${path}.title`),
+    ...requiredString(value, `${path}.profile`),
+    ...(typeof value.requested === "boolean" ? [] : [`${path}.requested must be a boolean`]),
+    ...oneOf(value.status, `${path}.status`, runAssessmentStatuses),
+    ...requiredString(value, `${path}.summary`),
+    ...stringArray(value.evidence_refs, `${path}.evidence_refs`),
+    ...stringArray(value.notes, `${path}.notes`),
+    ...(value.active_checks_enabled === undefined || typeof value.active_checks_enabled === "boolean"
+      ? []
+      : [`${path}.active_checks_enabled must be a boolean`]),
+  ]
 }
 
 function validateAssessmentConfig(id: string, value: unknown): string[] {
@@ -187,6 +266,28 @@ function validateAssessmentConfig(id: string, value: unknown): string[] {
       ? [`assessments.${id}.active_opt_in must be true for active profile`]
       : []),
   ]
+}
+
+function isRunAssessmentId(value: unknown): value is RunAssessmentId {
+  return typeof value === "string" && runAssessmentIds.includes(value as RunAssessmentId)
+}
+
+function literal(value: unknown, path: string, expected: string | number): string[] {
+  return value === expected ? [] : [`${path} must be ${expected}`]
+}
+
+function requiredString(value: Record<string, unknown>, path: string) {
+  const key = path.split(".").at(-1) ?? path
+  return typeof value[key] === "string" && value[key].length > 0 ? [] : [`${path} must be a string`]
+}
+
+function oneOf(value: unknown, path: string, options: readonly string[]) {
+  return typeof value === "string" && options.includes(value) ? [] : [`${path} must be one of ${options.join(", ")}`]
+}
+
+function stringArray(value: unknown, path: string) {
+  if (!Array.isArray(value)) return [`${path} must be an array`]
+  return value.every((entry) => typeof entry === "string") ? [] : [`${path} must contain only strings`]
 }
 
 function unsupportedFields(value: Record<string, unknown>, fields: Set<string>, path: string) {

@@ -7,6 +7,7 @@ import {
   type AgentTask,
   type EvidenceRecord,
   type ModelEvaluationArtifact,
+  type RunAssessmentArtifact,
   runArtifactCatalog,
 } from "../../../contracts/index.ts"
 import { parseDiagnosisArtifact } from "../../../contracts/diagnosis.ts"
@@ -40,6 +41,7 @@ export function createJsonlArtifactStore(outputDir: string): ArtifactStore {
   const agentRollbacksPath = join(outputDir, "agent-rollbacks.jsonl")
   const modelEvaluationsPath = join(outputDir, "model-evaluations.jsonl")
   const diagnosisPath = join(outputDir, "diagnosis.json")
+  const assessmentsPath = join(outputDir, "assessments.json")
   const jsonl = (value: unknown) => `${JSON.stringify(value)}\n`
   const appendSample = queuedAppend(samplesPath, jsonl)
   const appendStep = queuedAppend(stepsPath, jsonl)
@@ -56,6 +58,7 @@ export function createJsonlArtifactStore(outputDir: string): ArtifactStore {
   const appendAgentRollback = queuedAppend(agentRollbacksPath, jsonl)
   const appendModelEvaluation = queuedAppend(modelEvaluationsPath, jsonl)
   let diagnosisWritten = false
+  let assessmentsWritten = false
 
   return {
     writeManifest: async (manifest: RunManifest) => {
@@ -91,6 +94,10 @@ export function createJsonlArtifactStore(outputDir: string): ArtifactStore {
     writeDiagnosis: async (diagnosis: unknown) => {
       await writeFile(diagnosisPath, JSON.stringify(diagnosis, null, 2))
       diagnosisWritten = true
+    },
+    writeAssessments: async (assessments: RunAssessmentArtifact) => {
+      await writeFile(assessmentsPath, JSON.stringify(assessments, null, 2))
+      assessmentsWritten = true
     },
     writeSummary: async (summary: RunSummary) => {
       await writeFile(join(outputDir, "summary.json"), JSON.stringify(summary, null, 2))
@@ -133,7 +140,7 @@ export function createJsonlArtifactStore(outputDir: string): ArtifactStore {
           "",
           "Artifacts:",
           "",
-          ...listedArtifactNames(summary, diagnosisWritten).map((name) => `- \`${name}\``),
+          ...listedArtifactNames(summary, diagnosisWritten, assessmentsWritten).map((name) => `- \`${name}\``),
           "",
           ...artifactSensitivityLines(),
           "",
@@ -159,12 +166,13 @@ export function createJsonlArtifactStore(outputDir: string): ArtifactStore {
   }
 }
 
-function listedArtifactNames(summary: RunSummary, diagnosisWritten: boolean) {
+function listedArtifactNames(summary: RunSummary, diagnosisWritten: boolean, assessmentsWritten: boolean) {
   return runArtifactCatalog()
     .filter(
       (artifact) =>
         artifact.required ||
         (artifact.name === "diagnosis.json" && diagnosisWritten) ||
+        (artifact.name === "assessments.json" && assessmentsWritten) ||
         (artifact.name === "cdp-metrics.jsonl" && (summary.cdp_metrics ?? 0) > 0) ||
         (artifact.name.startsWith("runtime-trace-") && summary.workload.endsWith("-trace") && summary.workload !== "ui-trace") ||
         (artifact.name.startsWith("ui-") && summary.workload === "ui-trace") ||

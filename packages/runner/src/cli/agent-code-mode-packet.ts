@@ -235,6 +235,7 @@ function defaultArtifactRefs(outputDir: string): Array<Omit<AgentCodeModeArtifac
     ref(outputDir, "summary.json", "json", "medium", "review-before-sharing"),
     ref(outputDir, "run-events.jsonl", "jsonl", "medium", "review-before-sharing"),
     ref(outputDir, "evidence.jsonl", "jsonl", "medium", "review-before-sharing"),
+    ref(outputDir, "assessments.json", "json", "medium", "review-before-sharing"),
     ref(outputDir, "agent-tasks.jsonl", "jsonl", "medium", "review-before-sharing"),
     ref(outputDir, "agent-attempts.jsonl", "jsonl", "medium", "review-before-sharing"),
     ref(outputDir, "model-evaluations.jsonl", "jsonl", "medium", "review-before-sharing"),
@@ -268,6 +269,7 @@ function hydrateToolForArtifact(name: string) {
   if (name === "summary.json") return "listRuns"
   if (name === "run-events.jsonl") return "listRunEvents"
   if (name === "evidence.jsonl") return "readEvidence"
+  if (name === "assessments.json") return "readRunContext"
   if (name === "agent-tasks.jsonl") return "listAgentTasks"
   if (name === "agent-attempts.jsonl") return "listAgentAttempts"
   if (name === "model-evaluations.jsonl") return "listModelEvaluations"

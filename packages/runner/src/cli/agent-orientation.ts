@@ -11,6 +11,7 @@ import {
   type AgentTask,
   type EvidenceRecord,
   type ModelEvaluationArtifact,
+  type RunAssessmentArtifact,
 } from "../contracts/index.ts"
 import { type RunSummary } from "../core/run.ts"
 import {
@@ -29,6 +30,7 @@ type AgentOrientationRunContext = {
   agent_tasks: AgentTask[]
   agent_attempts: AgentRepairAttempt[]
   model_evaluations: ModelEvaluationArtifact[]
+  assessments?: RunAssessmentArtifact
 }
 
 type AgentOrientationArtifactRef = {

@@ -10,6 +10,7 @@ import {
   type AgentTask,
   type EvidenceRecord,
   type ModelEvaluationArtifact,
+  type RunAssessmentArtifact,
 } from "../../src/contracts/index.ts"
 import { createDiagnosisArtifact } from "../../src/contracts/diagnosis.ts"
 import {
@@ -164,6 +165,110 @@ describe("memory harness run experiment", () => {
       expect(artifacts.summary?.peak_rss_bytes).toBe(1234)
       expect(artifacts.summary?.findings).toEqual([])
       expect(artifacts.summary?.heap_snapshots).toEqual([])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("writes passive assessment results from completed run artifacts", async () => {
+    const root = await mkdtemp(join(tmpdir(), "memory-harness-assessments-"))
+    const repo = join(root, "repo")
+    await mkdir(join(repo, "src"), { recursive: true })
+    await writeFile(join(repo, "src", "index.ts"), "export const ok = true")
+
+    const artifacts = createMemoryArtifactStore()
+
+    try {
+      await runExperiment({
+        config: {
+          ...defaultConfig(),
+          mode: "combined",
+          repo_dir: repo,
+          output_root: root,
+          steps: 1,
+          sample_ms: 10,
+          assessments: {
+            correctness: { enabled: true, profile: "regression" },
+            resources: { enabled: true, profile: "process-counters" },
+            security: { enabled: true, profile: "passive" },
+            agent_safety: { enabled: true, profile: "policy" },
+          },
+          agent_improvement_scope: {
+            source_root: repo,
+            allowed_paths: ["src"],
+            required_tests: ["bun test"],
+            verification: { command: "bun run verify" },
+          },
+        },
+        workload: {
+          name: "diff-snapshot",
+          prepare: async () => {},
+          execute: async (ctx) => {
+            await ctx.measure("assessment.step", () => Promise.resolve())
+            await ctx.sample("assessment.phase")
+          },
+        },
+        resource_collector: {
+          sample: async (target) => ({
+            time: new Date().toISOString(),
+            pid: target.pid,
+            label: target.label,
+            source: "test-resource",
+            fd_count: 12,
+            socket_count: 1,
+          }),
+        },
+        process_runner: createNoopProcessRunner(),
+        memory_sampler: createStaticMemorySampler(),
+        create_artifact_store: () => artifacts,
+        opencode: createNoopOpencodeDriver(),
+      })
+
+      expect(artifacts.assessments).toMatchObject({
+        schema_version: 1,
+        purpose: "run-assessments",
+        measurement_mode: "combined",
+        run_id: artifacts.summary?.run_id,
+      })
+      expect(artifacts.assessments?.entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "correctness",
+            profile: "regression",
+            requested: true,
+            status: "partial",
+            evidence_refs: expect.arrayContaining(["manifest.json#agent_improvement_scope"]),
+          }),
+          expect.objectContaining({
+            id: "resources",
+            profile: "process-counters",
+            requested: true,
+            status: "supported",
+            evidence_refs: expect.arrayContaining(["resources.jsonl", "summary.json#resource_samples"]),
+          }),
+          expect.objectContaining({
+            id: "security",
+            profile: "passive",
+            requested: true,
+            status: "unknown",
+            active_checks_enabled: false,
+          }),
+          expect.objectContaining({
+            id: "reliability",
+            status: "supported",
+            evidence_refs: expect.arrayContaining(["run-events.jsonl", "summary.json#findings"]),
+          }),
+          expect.objectContaining({
+            id: "agent_safety",
+            profile: "policy",
+            requested: true,
+            status: "supported",
+          }),
+        ]),
+      )
+      expect(artifacts.assessments?.entries.find((entry) => entry.id === "accessibility")).toMatchObject({
+        status: "skipped",
+      })
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -1133,6 +1238,7 @@ function createMemoryArtifactStore() {
     agentRollbacks: [] as AgentRollbackArtifact[],
     modelEvaluations: [] as ModelEvaluationArtifact[],
     diagnosis: undefined as unknown,
+    assessments: undefined as RunAssessmentArtifact | undefined,
     summary: undefined as RunSummary | undefined,
   }
   return {
@@ -1184,6 +1290,9 @@ function createMemoryArtifactStore() {
     get diagnosis() {
       return state.diagnosis
     },
+    get assessments() {
+      return state.assessments
+    },
     get summary() {
       return state.summary
     },
@@ -1234,6 +1343,9 @@ function createMemoryArtifactStore() {
     },
     writeDiagnosis: async (diagnosis) => {
       state.diagnosis = diagnosis
+    },
+    writeAssessments: async (assessments) => {
+      state.assessments = assessments
     },
     writeSummary: async (summary) => {
       state.summary = summary

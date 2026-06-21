@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
+import { createCoverageLedgerRollup } from "./coverage-ledger-rollup.ts"
 import {
   createAgentSandboxPolicy,
   createAgentSourceControlHandoff,
@@ -46,6 +47,7 @@ type WholeAppCoverageFollowup = {
   status: "next-probe-ready" | "gaps-require-planning"
   artifact: "coverage-ledger.json"
   completed_workloads: string[]
+  coverage_rollup: ReturnType<typeof createCoverageLedgerRollup>
   pending_workloads: Array<{
     workflow_id: string
     surface_id: string
@@ -764,6 +766,11 @@ async function readWholeAppCoverageFollowup(outputDir: string): Promise<WholeApp
   for (const workflowId of inferCompletedWorkflowIds(outputDir, manifest, selectedWorkloads)) {
     completedWorkloads.add(workflowId)
   }
+  const completed = [...completedWorkloads].sort()
+  const coverageRollup = createCoverageLedgerRollup({
+    ...ledger,
+    completed_workloads: completed,
+  })
 
   const pending = selectedWorkloads
     .map((workload) => ({
@@ -786,7 +793,8 @@ async function readWholeAppCoverageFollowup(outputDir: string): Promise<WholeApp
     schema_version: 1,
     status: nextWorkload ? "next-probe-ready" : "gaps-require-planning",
     artifact: "coverage-ledger.json",
-    completed_workloads: [...completedWorkloads].sort(),
+    completed_workloads: completed,
+    coverage_rollup: coverageRollup,
     pending_workloads: pending,
     ...(nextWorkload
       ? {

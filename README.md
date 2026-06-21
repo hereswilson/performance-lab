@@ -2,7 +2,7 @@
 
 Performance Lab is a local-first diagnostic runner for memory and speed investigations across locally runnable or controllable software. The first supported wedge is Electron/Desktop pressure testing, with opencode kept as the first deep adapter, but the product direction is universal target compatibility through explicit target descriptors, workload adapters, and agent-readable artifacts.
 
-The durable product objective lives in [`packages/runner/src/ELECTRON-PRESSURE-HARNESS.md`](packages/runner/src/ELECTRON-PRESSURE-HARNESS.md). Keep that file current when the goal changes so long-running Codex sessions and future compactions preserve the target.
+The current prioritized roadmap lives in [`docs/roadmap-backlog.md`](docs/roadmap-backlog.md). The historical implementation ledger lives in [`packages/runner/src/ELECTRON-PRESSURE-HARNESS.md`](packages/runner/src/ELECTRON-PRESSURE-HARNESS.md).
 
 ## Packages
 

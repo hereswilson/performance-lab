@@ -223,6 +223,7 @@ export function runnerConfigToHarnessConfig(input: RunnerConfig): HarnessConfig 
     ui_trace_scenario_budget_ms: input.ui_trace?.scenario_budget_ms ?? defaults.ui_trace_scenario_budget_ms,
     runtime_trace_packs: input.runtime_trace?.pack_ids ?? defaults.runtime_trace_packs,
     runtime_trace_symptoms: input.runtime_trace?.symptoms ?? defaults.runtime_trace_symptoms,
+    ...(input.assessments === undefined ? {} : { assessments: input.assessments }),
     ...(input.resource_profile ? { resource_profile: input.resource_profile } : {}),
     ...(input.agent_improvement_scope ? { agent_improvement_scope: input.agent_improvement_scope } : {}),
     ...(input.agent_workflow_id ? { agent_workflow_id: input.agent_workflow_id } : {}),

@@ -6,6 +6,7 @@ import {
   type AgentTask,
   type EvidenceRecord,
   type ModelEvaluationArtifact,
+  type RunAssessmentArtifact,
 } from "../contracts/index.ts"
 import {
   type MeasurementEvent,
@@ -125,6 +126,7 @@ export type ArtifactStore = {
   appendAgentRollback: (rollback: AgentRollbackArtifact) => Promise<void>
   appendModelEvaluation: (evaluation: ModelEvaluationArtifact) => Promise<void>
   writeDiagnosis: (diagnosis: unknown) => Promise<void>
+  writeAssessments: (assessments: RunAssessmentArtifact) => Promise<void>
   writeSummary: (summary: RunSummary) => Promise<void>
   readSamples: () => Promise<MemorySample[]>
   readSteps: () => Promise<StepEvent[]>

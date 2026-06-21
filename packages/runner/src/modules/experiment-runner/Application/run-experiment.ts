@@ -29,6 +29,7 @@ import { type AgentTask, type EvidenceRecord } from "../../../contracts/index.ts
 import {
   createAgentTasksFromFindings,
   createEvidenceRecordsFromFindings,
+  createPassiveRunAssessments,
   summarizeMemory,
   summarizeMeasurements,
   diagnoseRun,
@@ -175,6 +176,7 @@ export async function runExperiment(input: RunExperimentInput) {
     })
     await checkpoint(RUN_PIPELINE_CHECKPOINTS.finished, { finished_at: finishedAt, cached: true })
     const steps = await artifactStore.readSteps()
+    const runEvents = await artifactStore.readRunEvents()
     const summary = cachedRunSummary({
       entry: cachedRun,
       manifest,
@@ -184,6 +186,17 @@ export async function runExperiment(input: RunExperimentInput) {
       finished_at: finishedAt,
       step_count: steps.length,
     })
+    await artifactStore.writeAssessments(
+      createPassiveRunAssessments({
+        config: input.config,
+        manifest,
+        summary,
+        generated_at: finishedAt,
+        evidence: [],
+        resources: [],
+        run_events: runEvents,
+      }),
+    )
     await artifactStore.writeSummary(summary)
     return summary
   }
@@ -242,6 +255,7 @@ export async function runExperiment(input: RunExperimentInput) {
   const steps = await artifactStore.readSteps()
   const measurements = await artifactStore.readMeasurements()
   const resources = await artifactStore.readResources()
+  const runEvents = await artifactStore.readRunEvents()
   const native = await artifactStore.readNative()
   const cdpMetrics = await artifactStore.readCdpMetrics()
   const uiTrace = await readUiTraceDiagnostics(manifest.output_dir)
@@ -316,6 +330,17 @@ export async function runExperiment(input: RunExperimentInput) {
       ? { baseline_comparison: compareRunSummaries({ baseline: cachedRun.summary, current: baseSummary }) }
       : {}),
   }
+  await artifactStore.writeAssessments(
+    createPassiveRunAssessments({
+      config: input.config,
+      manifest,
+      summary,
+      generated_at: finishedAt,
+      evidence,
+      resources,
+      run_events: runEvents,
+    }),
+  )
   await artifactStore.writeSummary(summary)
   if (baselineKey && input.baseline_cache && input.config.cache_mode !== "regression") {
     await input.baseline_cache.write({ key: baselineKey, manifest, summary })

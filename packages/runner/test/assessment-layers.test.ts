@@ -3,10 +3,14 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   enabledRunAssessmentIds,
+  parseRunAssessmentArtifact,
   parseTargetAppConfig,
+  runAssessmentIds,
+  runAssessmentStatuses,
   runAssessmentDefinitions,
   runArtifactCatalog,
   targetAppConfigToRunnerConfig,
+  validateRunAssessmentArtifact,
   validateRunAssessmentPlan,
 } from "../src/contracts/index.ts"
 
@@ -122,5 +126,85 @@ describe("run assessment layers", () => {
     expect(docs).toContain("correctness")
     expect(docs).toContain("active security checks")
     expect(docs).toContain("explicit opt-in")
+  })
+
+  test("validates generated assessment artifacts as a complete explicit status map", () => {
+    const artifact = parseRunAssessmentArtifact({
+      schema_version: 1,
+      product: "performance-lab",
+      purpose: "run-assessments",
+      run_id: "run-1",
+      output_dir: "/tmp/performance-lab/run-1",
+      generated_at: "2026-06-21T00:00:00.000Z",
+      measurement_mode: "combined",
+      entries: runAssessmentIds.map((id, index) => ({
+        id,
+        title: runAssessmentDefinitions[index]?.title,
+        profile: runAssessmentDefinitions[index]?.default_profile,
+        requested: id === "correctness",
+        status: runAssessmentStatuses[index % runAssessmentStatuses.length],
+        summary: `${id} summary`,
+        evidence_refs: id === "correctness" ? ["manifest.json#agent_improvement_scope"] : [],
+        notes: [],
+        ...(id === "security" ? { active_checks_enabled: false } : {}),
+      })),
+    })
+
+    expect(artifact.entries.map((entry) => entry.id)).toEqual([...runAssessmentIds])
+    expect(new Set(artifact.entries.map((entry) => entry.status))).toEqual(new Set(runAssessmentStatuses))
+  })
+
+  test("rejects assessment artifacts that cannot support the B-004 claim", () => {
+    const incomplete = {
+      schema_version: 1,
+      product: "performance-lab",
+      purpose: "run-assessments",
+      run_id: "run-1",
+      output_dir: "/tmp/performance-lab/run-1",
+      generated_at: "2026-06-21T00:00:00.000Z",
+      measurement_mode: "combined",
+      entries: [
+        {
+          id: "correctness",
+          title: "Correctness",
+          profile: "regression",
+          requested: true,
+          status: "supported",
+          summary: "Only one entry is not a complete assessment map.",
+          evidence_refs: [],
+          notes: [],
+        },
+      ],
+    }
+
+    expect(validateRunAssessmentArtifact(incomplete)).toEqual([
+      "entries missing resources",
+      "entries missing security",
+      "entries missing reliability",
+      "entries missing observability",
+      "entries missing supply_chain",
+      "entries missing startup",
+      "entries missing compatibility",
+      "entries missing accessibility",
+      "entries missing agent_safety",
+    ])
+    expect(
+      validateRunAssessmentArtifact({
+        ...incomplete,
+        entries: [
+          {
+            ...incomplete.entries[0],
+            id: "security",
+            status: "maybe",
+            active_checks_enabled: "yes",
+          },
+        ],
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        "entries[0].status must be one of supported, warning, failed, partial, skipped, unknown",
+        "entries[0].active_checks_enabled must be a boolean",
+      ]),
+    )
   })
 })

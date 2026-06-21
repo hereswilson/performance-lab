@@ -5,6 +5,7 @@ import {
   type AgentTask,
   type EvidenceRecord,
 } from "./agent.ts"
+import { type RunAssessmentArtifact } from "./assessment.ts"
 import { type ModelEvaluationArtifact } from "./model-evaluation.ts"
 import { type CdpMetricArtifact, type RunManifest, type RunSummary } from "./run.ts"
 
@@ -378,7 +379,7 @@ export type RunArtifactSchema = {
   manifest: RunManifest
   summary: RunSummary
   evidence: EvidenceRecord[]
-  assessments?: unknown
+  assessments?: RunAssessmentArtifact
   diagnosis?: unknown
   agent_tasks: AgentTask[]
   agent_attempts: AgentRepairAttempt[]

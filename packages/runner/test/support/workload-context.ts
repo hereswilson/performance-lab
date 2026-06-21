@@ -78,6 +78,7 @@ export function createNoopArtifactStore(): ArtifactStore {
     appendAgentRollback: async () => {},
     appendModelEvaluation: async () => {},
     writeDiagnosis: async () => {},
+    writeAssessments: async () => {},
     writeSummary: async () => {},
     readSamples: async () => [],
     readSteps: async () => [],

@@ -14,7 +14,8 @@ import { createCdpMetricsCollector } from "../modules/electron-pressure/Infrastr
 import { LocalTelemetryFileSink } from "../modules/agent-mode/Infrastructure/local-telemetry-file-sink.ts"
 import { createRunDiagnosisArtifact, dogfoodKnowledgePack } from "../modules/agent-mode/PublicAPI/index.ts"
 import { getWorkload } from "../workloads/index.ts"
-import { type AgentCommandAdapterAllowRule, type AgentReadinessCommandDependencies } from "./agent-readiness.ts"
+import { type AgentCommandAdapterAllowRule } from "./agent-command-adapter-contracts.ts"
+import { type AgentReadinessCommandDependencies } from "./agent-readiness.ts"
 
 export function compose(config: HarnessConfig) {
   const processRunner = createBunProcessRunner()

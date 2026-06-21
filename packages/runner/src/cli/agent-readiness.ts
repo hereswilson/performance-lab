@@ -1,6 +1,5 @@
 import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join, relative, resolve } from "node:path"
-import { Schema } from "effect"
 import {
   createAgentCapabilityManifest,
   createAgentModeCapabilities,
@@ -27,7 +26,6 @@ import {
   type AgentPatchResult,
   type AgentProviderAdapterSmokeFixture,
   type AgentProviderAdapterSupportRecord,
-  type AgentProviderAdapterTranscriptPolicy,
   type AgentRepairAdapter,
   type AgentRepairAdapterConformanceFixture,
   type AgentRepairAdapterInput,
@@ -66,6 +64,24 @@ import {
   type RunSummary,
 } from "../contracts/index.ts"
 import { type ProcessRunner } from "../core/ports.ts"
+import {
+  isAdapterIdentity,
+  isAttemptStatus,
+  isPatchResult,
+  isRepairStepResult,
+  isVerificationResult,
+  readCommandAdapterConfig,
+  readPrePatchCharacterizationProof,
+  type AdapterReadinessFixtureRequest,
+  type AdapterReadinessRequest,
+  type AdapterReadinessSmokeFixtureRequest,
+  type AgentAttemptRequest,
+  type AgentCommandAdapterAllowRule,
+  type CommandAdapterConfig,
+  type CommandAgentAttemptRequest,
+  type PrePatchCharacterizationProof,
+  type ScriptedAgentAttemptRequest,
+} from "./agent-command-adapter-contracts.ts"
 import { evaluateLocalAgentInterfaceOptions } from "./agent-interface-evaluation.ts"
 import { callLocalAgentTool, callLocalAgentToolScript, createLocalAgentToolContract } from "./agent-tool-gateway.ts"
 import { orientLocalAgent } from "./agent-orientation.ts"
@@ -100,63 +116,10 @@ type AgentSummary = {
   model_evaluations: number
 }
 
-type ScriptedAgentAttemptRequest = {
-  schema_version: 1
-  adapter_mode: "scripted"
-  attempt_id?: string
-  evidence: EvidenceRecord
-  evidence_paths: string[]
-  adapter: AgentAdapterIdentity
-  source_control: AgentSourceControlHandoff
-  sandbox_policy: AgentSandboxPolicy
-  script: {
-    characterize: AgentRepairStepResult
-    patch: AgentPatchResult
-    test: AgentRepairStepResult
-    verify: AgentVerificationResult
-  }
-}
-
-type CommandAdapterConfig = {
-  command: string
-  args: string[]
-  cwd?: string
-  env?: Record<string, string>
-  timeout_ms?: number
-  max_output_bytes?: number
-}
-
-type PrePatchCharacterizationProof = {
-  schema_version: 1
-  status: "stable"
-  finding_id: string
-  metric: string
-  repetitions: number
-  evidence_refs: string[]
-  observed: {
-    same_finding: true
-    above_success_threshold: true
-    scope_stable: true
-  }
-}
-
 type WorktreeSnapshot = {
   root: string
   files: Map<string, string>
 }
-
-export type AgentCommandAdapterAllowRule = {
-  argv_prefix: string[]
-  cwd?: string
-}
-
-type CommandAgentAttemptRequest = Omit<ScriptedAgentAttemptRequest, "adapter_mode" | "script"> & {
-  adapter_mode: "command"
-  pre_patch_characterization: PrePatchCharacterizationProof
-  command: CommandAdapterConfig
-}
-
-type AgentAttemptRequest = ScriptedAgentAttemptRequest | CommandAgentAttemptRequest
 
 type AdapterReadinessReport = Awaited<ReturnType<typeof evaluateProviderAdapterReadiness>>
 
@@ -172,34 +135,6 @@ type AdapterScorecardRequest = {
   minimum_acceptance_rate?: number
 }
 
-type AdapterReadinessFixtureRequest = {
-  id: string
-  source_control: AgentSourceControlHandoff
-  sandbox_policy: AgentSandboxPolicy
-  expected: {
-    status: AgentRepairAttemptStatus
-    changed_files: string[]
-  }
-}
-
-type AdapterReadinessSmokeFixtureRequest = AdapterReadinessFixtureRequest & {
-  mode: "success" | "failure-mode"
-}
-
-type AdapterReadinessRequest = {
-  schema_version: 1
-  adapter_mode: "command"
-  adapter: AgentAdapterIdentity
-  command: CommandAdapterConfig
-  evidence: EvidenceRecord
-  evidence_paths: string[]
-  pre_patch_characterization: PrePatchCharacterizationProof
-  conformance: AdapterReadinessFixtureRequest | AdapterReadinessFixtureRequest[]
-  smoke: AdapterReadinessSmokeFixtureRequest[]
-  transcript_policy: AgentProviderAdapterTranscriptPolicy
-  known_limitations: string[]
-}
-
 type AgentReviewRecord = {
   schema_version: 1
   attempt_id: string
@@ -209,23 +144,12 @@ type AgentReviewRecord = {
   reasons: string[]
 }
 
-const AgentSupportCatalogWithIdsSchema = Schema.Struct({
-  schema_version: Schema.Literal(1),
-  generated_at: Schema.optionalKey(Schema.String),
-  adapters: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-  supported_real_provider_adapters: Schema.Array(Schema.String),
-})
-
-const AgentSupportCatalogWithAdaptersSchema = Schema.Struct({
-  schema_version: Schema.Literal(1),
-  generated_at: Schema.optionalKey(Schema.String),
-  adapters: Schema.Array(Schema.Unknown),
-})
-
-const AgentSupportCatalogSchema = Schema.Union([
-  AgentSupportCatalogWithIdsSchema,
-  AgentSupportCatalogWithAdaptersSchema,
-])
+type AgentSupportCatalog = {
+  schema_version: 1
+  generated_at?: string
+  adapters?: unknown[]
+  supported_real_provider_adapters?: string[]
+}
 
 export type AgentReadinessCommandDependencies = {
   createTelemetrySink: (outputDir: string) => TelemetrySink
@@ -1125,12 +1049,37 @@ async function assertCommandAdapterReviewedSupport(argv: string[], request: Comm
 
 function readAgentSupportCatalog(text: string) {
   try {
-    const value = Schema.decodeUnknownSync(AgentSupportCatalogSchema)(JSON.parse(text) as unknown)
+    const value = parseAgentSupportCatalog(JSON.parse(text) as unknown)
     const violations = validateAgentSupportCatalog(value)
     if (violations.length > 0) throw new Error(violations.join("; "))
     return value
   } catch (error) {
     throw new Error(`invalid agent support catalog: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function parseAgentSupportCatalog(value: unknown): AgentSupportCatalog {
+  if (!isObject(value)) throw new Error("catalog must be an object")
+  if (value.schema_version !== 1) throw new Error("schema_version must be 1")
+  if (value.generated_at !== undefined && typeof value.generated_at !== "string")
+    throw new Error("generated_at must be a string")
+  if (value.adapters !== undefined && !Array.isArray(value.adapters)) throw new Error("adapters must be an array")
+  if (
+    value.supported_real_provider_adapters !== undefined &&
+    !isStringArray(value.supported_real_provider_adapters)
+  ) {
+    throw new Error("supported_real_provider_adapters must contain strings")
+  }
+  if (value.adapters === undefined && value.supported_real_provider_adapters === undefined) {
+    throw new Error("adapters or supported_real_provider_adapters is required")
+  }
+  return {
+    schema_version: 1,
+    ...(typeof value.generated_at === "string" ? { generated_at: value.generated_at } : {}),
+    ...(Array.isArray(value.adapters) ? { adapters: value.adapters } : {}),
+    ...(isStringArray(value.supported_real_provider_adapters)
+      ? { supported_real_provider_adapters: value.supported_real_provider_adapters }
+      : {}),
   }
 }
 
@@ -1632,63 +1581,6 @@ function readAgentAttemptRequest(text: string): AgentAttemptRequest {
   }
 }
 
-function readPrePatchCharacterizationProof(
-  value: unknown,
-  evidence: EvidenceRecord,
-  context: "agent attempt request" | "adapter readiness request",
-): PrePatchCharacterizationProof {
-  if (!isObject(value)) throw new Error(`invalid ${context}: pre_patch_characterization is required`)
-  if (value.schema_version !== 1) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.schema_version must be 1`)
-  }
-  if (value.status !== "stable") {
-    throw new Error(`invalid ${context}: pre_patch_characterization.status must be stable`)
-  }
-  if (value.finding_id !== evidence.finding_id) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.finding_id must match evidence.finding_id`)
-  }
-  if (typeof value.metric !== "string" || value.metric.length === 0) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.metric is required`)
-  }
-  if (typeof value.repetitions !== "number" || !Number.isFinite(value.repetitions) || value.repetitions < 2) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.repetitions must be at least 2`)
-  }
-  if (
-    !Array.isArray(value.evidence_refs) ||
-    value.evidence_refs.length < 2 ||
-    !value.evidence_refs.every(isLocalEvidenceRef)
-  ) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.evidence_refs must include at least 2 local refs`)
-  }
-  if (new Set(value.evidence_refs.map((ref) => normalizePath(ref))).size < 2) {
-    throw new Error(
-      `invalid ${context}: pre_patch_characterization.evidence_refs must include at least 2 distinct local refs`,
-    )
-  }
-  if (!isObject(value.observed)) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.observed must be an object`)
-  }
-  if (value.observed.same_finding !== true) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.observed.same_finding must be true`)
-  }
-  if (value.observed.above_success_threshold !== true) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.observed.above_success_threshold must be true`)
-  }
-  if (value.observed.scope_stable !== true) {
-    throw new Error(`invalid ${context}: pre_patch_characterization.observed.scope_stable must be true`)
-  }
-  return value as PrePatchCharacterizationProof
-}
-
-function isLocalEvidenceRef(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    !value.includes("://") &&
-    !value.replace(/\\/g, "/").startsWith("../")
-  )
-}
-
 function assertPrePatchCharacterizationMatchesTask(
   request: AgentAttemptRequest | AdapterReadinessRequest,
   task: AgentTask,
@@ -1857,37 +1749,6 @@ function readReadinessSmokeFixture(value: unknown): AdapterReadinessSmokeFixture
 function assertValidRequestField(violations: string[], context: string, prefix = "") {
   if (violations.length > 0)
     throw new Error(`invalid ${context}: ${violations.map((violation) => `${prefix}${violation}`).join("; ")}`)
-}
-
-function readCommandAdapterConfig(value: unknown, context: string): CommandAdapterConfig {
-  if (!isObject(value)) throw new Error(`invalid ${context}: command must be an object`)
-  if (typeof value.command !== "string" || value.command.length === 0) {
-    throw new Error(`invalid ${context}: command.command is required`)
-  }
-  if (
-    value.args !== undefined &&
-    (!Array.isArray(value.args) || !value.args.every((item) => typeof item === "string"))
-  ) {
-    throw new Error(`invalid ${context}: command.args must be strings`)
-  }
-  if (value.cwd !== undefined && typeof value.cwd !== "string")
-    throw new Error(`invalid ${context}: command.cwd must be a string`)
-  if (value.env !== undefined && !isStringRecord(value.env))
-    throw new Error(`invalid ${context}: command.env must be strings`)
-  if (value.timeout_ms !== undefined && !isFinitePositiveNumber(value.timeout_ms)) {
-    throw new Error(`invalid ${context}: command.timeout_ms must be a positive number`)
-  }
-  if (value.max_output_bytes !== undefined && !isFinitePositiveNumber(value.max_output_bytes)) {
-    throw new Error(`invalid ${context}: command.max_output_bytes must be a positive number`)
-  }
-  return {
-    command: value.command,
-    args: Array.isArray(value.args) ? value.args : [],
-    ...(value.cwd ? { cwd: value.cwd } : {}),
-    ...(isStringRecord(value.env) ? { env: value.env } : {}),
-    ...(typeof value.timeout_ms === "number" ? { timeout_ms: value.timeout_ms } : {}),
-    ...(typeof value.max_output_bytes === "number" ? { max_output_bytes: value.max_output_bytes } : {}),
-  }
 }
 
 function commandConfigForReadinessFixtures(
@@ -2704,53 +2565,6 @@ function idFromUnknown(value: unknown) {
   return "unknown"
 }
 
-function isAdapterIdentity(value: unknown): value is AgentAdapterIdentity {
-  return (
-    isObject(value) &&
-    typeof value.id === "string" &&
-    typeof value.kind === "string" &&
-    typeof value.name === "string" &&
-    (value.version === undefined || typeof value.version === "string") &&
-    (value.surface === undefined || typeof value.surface === "string")
-  )
-}
-
-function isRepairStepResult(value: unknown): value is AgentRepairStepResult {
-  return (
-    isObject(value) &&
-    typeof value.passed === "boolean" &&
-    (value.summary === undefined || typeof value.summary === "string") &&
-    (value.artifacts === undefined ||
-      (Array.isArray(value.artifacts) && value.artifacts.every((item) => typeof item === "string")))
-  )
-}
-
-function isPatchResult(value: unknown): value is AgentPatchResult {
-  if (!isObject(value)) return false
-  if (!isRepairStepResult(value)) return false
-  const record = value as unknown as Record<string, unknown>
-  return (
-    typeof record["applied"] === "boolean" &&
-    Array.isArray(record["changed_files"]) &&
-    record["changed_files"].every((item) => typeof item === "string")
-  )
-}
-
-function isVerificationResult(value: unknown): value is AgentVerificationResult {
-  if (!isObject(value)) return false
-  if (!isRepairStepResult(value)) return false
-  const record = value as unknown as Record<string, unknown>
-  return (
-    typeof record["metric"] === "string" &&
-    (record["before"] === undefined || typeof record["before"] === "number") &&
-    (record["after"] === undefined || typeof record["after"] === "number")
-  )
-}
-
-function isAttemptStatus(value: unknown): value is AgentRepairAttempt["status"] {
-  return value === "accepted" || value === "rejected" || value === "inconclusive"
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -2765,10 +2579,6 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 
 function uniqueStrings(values: string[]) {
   return [...new Set(values)]
-}
-
-function isFinitePositiveNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
 }
 
 function argvStartsWith(argv: string[], prefix: string[]) {

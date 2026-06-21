@@ -15,6 +15,43 @@ const harnessRoot = join(import.meta.dir, "..", "..", "src")
 const modulesRoot = join(harnessRoot, "modules")
 const coreRoot = join(harnessRoot, "core")
 const repoRoot = join(import.meta.dir, "..", "..", "..", "..")
+const largeFileLineBudget = 600
+const justifiedLargeFiles = new Map<string, string>([
+  ["cli/agent-interface-evaluation.ts", "protocol-neutral interface replay and scoring orchestration"],
+  ["cli/agent-next-plan.ts", "bounded external-agent workflow planning and template materialization"],
+  ["cli/agent-readiness.ts", "temporary CLI router while command families are extracted"],
+  ["cli/agent-source-plan.ts", "reference source planning and detective-work policy surface"],
+  ["contracts/agent.ts", "public agent artifact and policy contract catalog"],
+  ["contracts/target-capabilities.ts", "public target capability and ecosystem catalog"],
+  ["contracts/testing-governance.ts", "test-lane policy catalog"],
+  ["modules/agent-mode/Application/drilldown-campaign.ts", "artifact-backed drilldown campaign planning"],
+  ["modules/agent-mode/Domain/agent-interface-bakeoff.ts", "agent tool contract and bakeoff catalog"],
+  ["modules/agent-mode/Domain/knowledge-pack.ts", "seed knowledge pack and scoring policy"],
+  ["modules/agent-mode/Domain/optimization-campaign.ts", "multi-objective optimization campaign planning"],
+  ["modules/agent-mode/Domain/readiness.ts", "agent capability manifest and release-gate catalog"],
+  ["modules/agent-mode/Domain/whole-app-profile-campaign.ts", "whole-app workflow discovery and campaign planning"],
+  ["modules/experiment-runner/Application/run-experiment.ts", "run orchestration pipeline"],
+  ["modules/ui-trace/Application/ui-trace-workload.ts", "UI trace workload orchestration"],
+])
+const coreFileAllowlist = [
+  "baseline-cache.ts",
+  "config.ts",
+  "desktop-app.ts",
+  "findings.ts",
+  "json.ts",
+  "ports.ts",
+  "process-tree.ts",
+  "report.ts",
+  "run.ts",
+  "snapshot-policy.ts",
+  "stats.ts",
+  "target-env.ts",
+]
+const defaultPublicApiBudget = { exportStatements: 8, typeExports: 30 }
+const publicApiBudgets = new Map<string, { exportStatements: number; typeExports: number }>([
+  ["agent-mode", { exportStatements: 40, typeExports: 190 }],
+  ["opencode-server-probes", { exportStatements: 16, typeExports: 10 }],
+])
 
 describe("memory harness modular monolith", () => {
   test("records the vertical slice layers and first migrated slices", () => {
@@ -313,6 +350,64 @@ describe("memory harness modular monolith", () => {
     expect(decisions).toContain("measured evidence")
   })
 
+  test("keeps TypeScript diagnostics budgets tight enough to catch architecture drift", () => {
+    const diagnostics = readFileSync(join(repoRoot, "scripts", "check-typescript-diagnostics.mjs"), "utf8")
+
+    expect(diagnostics).toContain("types: 80000")
+    expect(diagnostics).toContain("instantiations: 85000")
+    expect(diagnostics).toContain("types: 26500")
+    expect(diagnostics).toContain("opencode adapter gets modest headroom")
+    expect(diagnostics).not.toContain("types: 130000")
+    expect(diagnostics).not.toContain("instantiations: 160000")
+  })
+
+  test("keeps large source files explicitly justified", () => {
+    const largeFiles = files(harnessRoot)
+      .filter((path) => path.endsWith(".ts"))
+      .flatMap((path) => {
+        const relativePath = normalizePath(path.replace(`${harnessRoot}\\`, "").replace(`${harnessRoot}/`, ""))
+        const lineCount = readFileSync(path, "utf8").split(/\r?\n/).length
+        return lineCount > largeFileLineBudget ? [{ relativePath, lineCount }] : []
+      })
+    const largeFilePaths = new Set(largeFiles.map((file) => file.relativePath))
+    const violations = [
+      ...largeFiles.flatMap((file) => {
+        const justification = justifiedLargeFiles.get(file.relativePath)
+        return justification && justification.length > 0
+          ? []
+          : [`${file.relativePath} has ${file.lineCount} lines and needs a large-file justification`]
+      }),
+      ...[...justifiedLargeFiles.keys()]
+        .filter((relativePath) => !largeFilePaths.has(relativePath))
+        .map((relativePath) => `${relativePath} has a stale large-file justification`),
+    ]
+
+    expect(violations).toEqual([])
+  })
+
+  test("keeps PublicAPI barrels size-visible", () => {
+    const violations = featureSlices
+      .filter((slice) => slice.status === "materialized")
+      .flatMap((slice) => {
+        const source = readFileSync(join(modulesRoot, slice.name, "PublicAPI", "index.ts"), "utf8")
+        const size = publicApiSize(source)
+        const budget = publicApiBudgets.get(slice.name) ?? defaultPublicApiBudget
+        return [
+          ...(size.exportStatements > budget.exportStatements
+            ? [`${slice.name}/PublicAPI exports ${size.exportStatements} blocks over budget ${budget.exportStatements}`]
+            : []),
+          ...(size.typeExports > budget.typeExports
+            ? [`${slice.name}/PublicAPI exports ${size.typeExports} types over budget ${budget.typeExports}`]
+            : []),
+        ]
+      })
+
+    expect(violations).toEqual([])
+  })
+
+  test("keeps shared core from gaining new files casually", () => {
+    expect(readdirSync(coreRoot).filter((entry) => entry.endsWith(".ts")).sort()).toEqual(coreFileAllowlist)
+  })
 })
 
 function files(dir: string): string[] {
@@ -326,6 +421,17 @@ function imports(source: string) {
   return [...source.matchAll(/(?:import|export)\s+(?:type\s+)?(?:[^'";]+?\s+from\s+)?["']([^"']+)["']/g)].map(
     (match) => match[1],
   )
+}
+
+function normalizePath(path: string) {
+  return path.replace(/\\/g, "/")
+}
+
+function publicApiSize(source: string) {
+  return {
+    exportStatements: source.split(/\r?\n/).filter((line) => line.trim().startsWith("export ")).length,
+    typeExports: source.split(/\r?\n/).filter((line) => /^\s*type\s+\w+/.test(line)).length,
+  }
 }
 
 function parseArtifactMatrixRows(source: string) {
