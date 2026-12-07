@@ -241,6 +241,73 @@ describe("testing governance", () => {
     expect(assessmentRow?.nextValidation).toContain("Keep passive assessment generation covered")
     expect(backlog).not.toContain("B-004: generate passive `assessments.json` from existing artifacts.")
 
+    const typescriptOverheadRow = rows.find((row) => row.id === "B-005")
+    expect(typescriptOverheadRow).toMatchObject({
+      priority: "P0",
+      status: "supported",
+      theme: "TypeScript architecture overhead",
+    })
+    expect(typescriptOverheadRow?.evidence).toContain("typescript-self-profile.mjs")
+    expect(typescriptOverheadRow?.evidence).toContain("typescript-performance-policy.md")
+    expect(typescriptOverheadRow?.nextValidation).toContain("Keep diagnostics budgets")
+    expect(backlog).not.toContain("add recurring self-profile trace summaries before marking the item supported")
+
+    const runtimeTraceRow = rows.find((row) => row.id === "B-006")
+    expect(runtimeTraceRow).toMatchObject({
+      priority: "P1",
+      status: "supported",
+      theme: "Runtime trace drilldown",
+    })
+    expect(runtimeTraceRow?.evidence).toContain("runtime-trace-workload.ts")
+    expect(runtimeTraceRow?.evidence).toContain("findings.test.ts")
+    expect(runtimeTraceRow?.nextValidation).toContain("Keep server event-loop delay")
+    expect(backlog).not.toContain("starting with server event-loop delay")
+
+    const uiTraceRow = rows.find((row) => row.id === "B-007")
+    expect(uiTraceRow).toMatchObject({
+      priority: "P1",
+      status: "supported",
+      theme: "UI trace and desktop/browser control",
+    })
+    expect(uiTraceRow?.evidence).toContain("cdp-ui-trace.ts")
+    expect(uiTraceRow?.evidence).toContain("ui-trace.test.ts")
+    expect(uiTraceRow?.nextValidation).toContain("Keep click/input UI scenarios")
+    expect(backlog).not.toContain("Add scenario scripting beyond discover/idle/scroll")
+
+    const nativeProbeRow = rows.find((row) => row.id === "B-008")
+    expect(nativeProbeRow).toMatchObject({
+      priority: "P1",
+      status: "supported",
+      theme: "Rust/native probe host",
+    })
+    expect(nativeProbeRow?.evidence).toContain("native-probe.ts")
+    expect(nativeProbeRow?.evidence).toContain("native-probe.test.ts")
+    expect(nativeProbeRow?.nextValidation).toContain("Keep the native probe benchmark")
+    expect(backlog).not.toContain("TDD a native probe contract first")
+
+    const nativeDiagnosticsRow = rows.find((row) => row.id === "B-009")
+    expect(nativeDiagnosticsRow).toMatchObject({
+      priority: "P1",
+      status: "supported",
+      theme: "Native diagnostics and resource collectors",
+    })
+    expect(nativeDiagnosticsRow?.evidence).toContain("native-diagnostic-descriptor.ts")
+    expect(nativeDiagnosticsRow?.evidence).toContain("native-diagnostics-collector.test.ts")
+    expect(nativeDiagnosticsRow?.nextValidation).toContain("Keep Linux available/partial descriptors")
+    expect(backlog).not.toContain("Add Windows and macOS collector descriptors")
+
+    const providerGateRow = rows.find((row) => row.id === "B-010")
+    expect(providerGateRow).toMatchObject({
+      priority: "P1",
+      status: "supported",
+      theme: "Real provider adapters and autonomous repair gate",
+    })
+    expect(providerGateRow?.evidence).toContain("provider-adapter-support.ts")
+    expect(providerGateRow?.evidence).toContain("golden-corpus-adapter-scorecard.ts")
+    expect(providerGateRow?.evidence).toContain("agent-mode-agent-cli-workflow.test.ts")
+    expect(providerGateRow?.nextValidation).toContain("Keep release-gate provider and scorecard evidence blockers clearable")
+    expect(backlog).not.toContain("Clear a real provider support catalog plus golden-corpus adapter scorecard")
+
     const goalIds = roadmapGoalIds(backlog)
     expect(goalIds).toEqual(rows.map((row) => row.id))
 

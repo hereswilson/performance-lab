@@ -103,7 +103,8 @@ export function runArtifactCatalog(): RunnerArtifactCatalogItem[] {
       required: true,
       sensitivity: "high",
       share_policy: "review-before-sharing",
-      description: "Native diagnostic status and artifact references; review tool output paths before sharing.",
+      description:
+        "Native diagnostic descriptors, status, and artifact references; review platform/tool status and output paths before sharing.",
     },
     {
       name: "snapshots.jsonl",
@@ -329,7 +330,8 @@ export function runArtifactCatalog(): RunnerArtifactCatalogItem[] {
       required: false,
       sensitivity: "medium",
       share_policy: "review-before-sharing",
-      description: "Optional safe UI scenario outcomes and durations for discover, idle, scroll, and future interactions.",
+      description:
+        "Optional safe UI scenario outcomes and durations for discover, idle, scroll, click, input, and future interactions.",
     },
     {
       name: "ui-trace-events.jsonl",

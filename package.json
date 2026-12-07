@@ -28,6 +28,7 @@
     "test:select-lanes": "bun scripts/select-test-lanes.mjs --changed",
     "typecheck": "turbo typecheck",
     "typecheck:diagnostics": "bun scripts/check-typescript-diagnostics.mjs",
+    "typecheck:self-profile": "bun scripts/typescript-self-profile.mjs",
     "typecheck:native": "turbo typecheck:native",
     "verify": "bun run verify:full",
     "verify:fast": "bun run lint && bun run test && bun run typecheck",

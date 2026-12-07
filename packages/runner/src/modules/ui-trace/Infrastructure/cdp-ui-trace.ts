@@ -276,6 +276,8 @@ function scenarioCommands(scenario: UiTraceScenarioName): UiTraceCdpCommand[] {
 }
 
 function scenarioExpression(scenario: UiTraceScenarioName) {
+  if (scenario === "click") return clickExpression
+  if (scenario === "input") return inputExpression
   if (scenario === "scroll") return scrollExpression
   if (scenario === "idle") return idleExpression
   return discoverExpression
@@ -327,6 +329,92 @@ const scrollExpression = `new Promise((resolve) => {
       duration_ms: performance.now() - start
     })
   }))
+})`
+
+const clickExpression = `new Promise((resolve) => {
+  const selectors = [
+    "[data-performance-lab-safe]",
+    "[role=tab]",
+    "[aria-expanded]",
+    "details > summary",
+    "a[href^='#']",
+    "button[type='button']"
+  ]
+  const visible = (element) => {
+    const rect = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none"
+  }
+  const candidates = selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))).filter(visible)
+  const target = candidates[0]
+  if (!target) {
+    resolve({ skipped: true, reason: "no-safe-click-target", candidate_count: 0, url: location.href, title: document.title })
+    return
+  }
+  const start = performance.now()
+  target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }))
+  target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }))
+  target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    resolve({
+      clicked: true,
+      candidate_count: candidates.length,
+      target: {
+        tag: target.tagName,
+        role: target.getAttribute("role") || undefined,
+        aria_expanded: target.getAttribute("aria-expanded") || undefined,
+        data_safe: target.hasAttribute("data-performance-lab-safe")
+      },
+      duration_ms: performance.now() - start
+    })
+  }))
+})`
+
+const inputExpression = `new Promise((resolve) => {
+  const performanceLabInputProbe = "performance lab probe"
+  const selectors = [
+    "input[data-performance-lab-safe]",
+    "textarea[data-performance-lab-safe]",
+    "[contenteditable='true'][data-performance-lab-safe]",
+    "input[type='search']",
+    "[role='searchbox']"
+  ]
+  const visible = (element) => {
+    const rect = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none"
+  }
+  const candidates = selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))).filter(visible)
+  const target = candidates[0]
+  if (!target) {
+    resolve({ skipped: true, reason: "no-safe-input-target", input_count: 0, url: location.href, title: document.title })
+    return
+  }
+  const start = performance.now()
+  const previous = target.isContentEditable ? target.textContent : target.value
+  target.focus()
+  if (target.isContentEditable) target.textContent = performanceLabInputProbe
+  else target.value = performanceLabInputProbe
+  target.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, data: performanceLabInputProbe }))
+  requestAnimationFrame(() => {
+    if (target.isContentEditable) target.textContent = previous
+    else target.value = previous
+    target.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, data: previous || "" }))
+    requestAnimationFrame(() => {
+      resolve({
+        typed: true,
+        restored: true,
+        input_count: candidates.length,
+        target: {
+          tag: target.tagName,
+          type: target.getAttribute("type") || undefined,
+          role: target.getAttribute("role") || undefined,
+          data_safe: target.hasAttribute("data-performance-lab-safe")
+        },
+        duration_ms: performance.now() - start
+      })
+    })
+  })
 })`
 
 function targetArtifact(target: UiTraceCdpTargetInfo): UiTraceTargetArtifact {

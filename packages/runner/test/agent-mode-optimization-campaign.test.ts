@@ -1284,8 +1284,8 @@ describe("agent optimization campaign planning", () => {
           serve_start_timeout_ms: 120_000,
           ui_trace: {
             control: "browser-cdp",
-            trace_levels: ["smoke", "interaction"],
-            scenarios: ["discover", "idle", "scroll"],
+            trace_levels: ["smoke", "interaction", "hot-path"],
+            scenarios: ["discover", "idle", "scroll", "click", "input"],
           },
         },
       },
@@ -1303,8 +1303,8 @@ describe("agent optimization campaign planning", () => {
         cdp_endpoint: "http://127.0.0.1:9222",
         ui_trace: {
           control: "electron-cdp",
-          trace_levels: ["smoke", "interaction"],
-          scenarios: ["discover", "idle", "scroll"],
+          trace_levels: ["smoke", "interaction", "hot-path"],
+          scenarios: ["discover", "idle", "scroll", "click", "input"],
         },
       },
     })

@@ -1922,8 +1922,8 @@ function uiTraceMeasurementForWorkflow(workflow: WholeAppWorkflow): UiTraceMeasu
   if (!control) return undefined
   return {
     control,
-    trace_levels: ["smoke", "interaction"],
-    scenarios: ["discover", "idle", "scroll"],
+    trace_levels: ["smoke", "interaction", "hot-path"],
+    scenarios: ["discover", "idle", "scroll", "click", "input"],
     scenario_budget_ms: 5_000,
   }
 }

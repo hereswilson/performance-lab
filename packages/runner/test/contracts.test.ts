@@ -189,7 +189,7 @@ describe("performance lab runner contracts", () => {
         ui_trace: {
           control: "electron-cdp",
           trace_levels: ["smoke", "interaction"],
-          scenarios: ["discover", "scroll"],
+          scenarios: ["discover", "scroll", "click", "input"],
           scenario_budget_ms: 1_500,
         },
       },
@@ -209,7 +209,7 @@ describe("performance lab runner contracts", () => {
       ui_trace: {
         control: "electron-cdp",
         trace_levels: ["smoke", "interaction"],
-        scenarios: ["discover", "scroll"],
+        scenarios: ["discover", "scroll", "click", "input"],
         scenario_budget_ms: 1500,
       },
     })

@@ -14,7 +14,7 @@ approves the destination.
 | `run-events.jsonl` | review-before-sharing | Agent-friendly run lifecycle and progress events derived from local execution. |
 | `measurements.jsonl` | review-before-sharing | Operation timing samples used for p50, p95, and p99 speed summaries. |
 | `resources.jsonl` | review-before-sharing | Resource counters such as FDs, sockets, CLOSE_WAIT, smaps, and process counts. |
-| `native-diagnostics.jsonl` | review-before-sharing | Native diagnostic status and artifact references; review tool output paths before sharing. |
+| `native-diagnostics.jsonl` | review-before-sharing | Native diagnostic descriptors, status, and artifact references; review platform/tool status and output paths before sharing. |
 | `snapshots.jsonl` | review-before-sharing | Heap snapshot trigger records and file paths; referenced snapshots may contain private data. |
 | `evidence.jsonl` | review-before-sharing | Structured evidence records derived from findings; may include local paths and labels. |
 | `assessments.json` | review-before-sharing | Optional assessment plan and results for correctness, resources, security, reliability, observability, supply chain, startup, compatibility, accessibility, and agent safety. |
@@ -40,7 +40,7 @@ approves the destination.
 | `runtime-trace-metrics.jsonl` | review-before-sharing | Optional runtime trace metrics such as exit codes, stdout/stderr volume, artifact read volume, process IDs, and local probe status. |
 | `ui-trace-plan.json` | review-before-sharing | Optional UI trace execution plan with control surface, trace levels, scenarios, target endpoint metadata, and status. |
 | `ui-targets.jsonl` | review-before-sharing | Optional discovered UI runtime targets; may include renderer titles, URLs, and local target IDs. |
-| `ui-scenarios.jsonl` | review-before-sharing | Optional safe UI scenario outcomes and durations for discover, idle, scroll, and future interactions. |
+| `ui-scenarios.jsonl` | review-before-sharing | Optional safe UI scenario outcomes and durations for discover, idle, scroll, click, input, and future interactions. |
 | `ui-trace-events.jsonl` | review-before-sharing | Optional UI trace events from local control adapters; may include bounded DOM counts, viewport data, and renderer performance metrics. |
 | `process-logs` | do-not-share-by-default | Target stdout/stderr logs; may contain prompts, source snippets, secrets, and local paths. |
 | `native-diagnostics` | do-not-share-by-default | Native diagnostic files; may include process maps, command output, paths, and memory details. |

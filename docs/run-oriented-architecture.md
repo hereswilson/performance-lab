@@ -16,6 +16,9 @@ it is profiling or improving. It is not a distributed application.
 - Pipes and Filters: a run follows a pipeline from configure through summarize.
 - artifact log: `steps.jsonl`, `samples.jsonl`, `evidence.jsonl`, and agent
   artifacts are durable run facts.
+- Optional Native Probes: native collectors stay behind benchmarked contracts
+  and are preferred only when they beat the TypeScript control-plane collector
+  while preserving required capabilities and fallback behavior.
 
 ## Runtime Topology
 

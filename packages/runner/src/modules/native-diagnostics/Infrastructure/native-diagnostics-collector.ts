@@ -4,6 +4,10 @@ import { Cause, Effect } from "effect"
 import { type HarnessConfig } from "../../../core/config.ts"
 import { type NativeDiagnosticsCollector, type ProcessResult, type ProcessRunner } from "../../../core/ports.ts"
 import { type MemoryTarget, type NativeDiagnosticArtifact } from "../../../core/run.ts"
+import {
+  describeNativeDiagnosticsPlatform,
+  type NativeDiagnosticPlatformDescriptor,
+} from "../Domain/native-diagnostic-descriptor.ts"
 import { type NativeToolStatus } from "../Domain/native-tool.ts"
 import { createNativeToolResolver } from "./native-tool-resolver.ts"
 
@@ -24,6 +28,12 @@ export function createNativeDiagnosticsCollector(
         ),
       )
       await input.checkpoint("native-diagnostics.tools", tools)
+      const platformDescriptor = describeNativeDiagnosticsPlatform({
+        platform,
+        tools,
+        configured_tools: config.native_tools,
+      })
+      await input.checkpoint("native-diagnostics.platform", platformDescriptor)
       const capture = (targets: MemoryTarget[], reason: string) =>
         collectPlatformArtifacts({
           platform,
@@ -31,6 +41,7 @@ export function createNativeDiagnosticsCollector(
           output_dir: outputDir,
           targets,
           tools,
+          platform_descriptor: platformDescriptor,
           process_runner: processRunner,
           reason,
           tool_timeout_ms: toolTimeoutMs,
@@ -38,7 +49,17 @@ export function createNativeDiagnosticsCollector(
 
       return {
         capture: (target, reason) => capture([target], reason),
-        stop: async () => [...tools.map(toolStatusArtifact), ...(await capture(input.targets(), "run-stop"))],
+        stop: async () => {
+          const artifacts = await capture(input.targets(), "run-stop")
+          const hasPlatformDescriptor = artifacts.some(
+            (artifact) => artifact.tool === "native-diagnostics" && artifact.kind === "platform-descriptor",
+          )
+          return [
+            ...(hasPlatformDescriptor ? [] : [platformDescriptorArtifact(platformDescriptor, "run-stop")]),
+            ...tools.map(toolStatusArtifact),
+            ...artifacts,
+          ]
+        },
       }
     },
   }
@@ -61,19 +82,13 @@ async function collectPlatformArtifacts(input: {
   output_dir: string
   targets: MemoryTarget[]
   tools: NativeToolStatus[]
+  platform_descriptor: NativeDiagnosticPlatformDescriptor
   process_runner: ProcessRunner
   reason: string
   tool_timeout_ms: number
 }) {
   if (input.platform !== "linux") {
-    return [
-      {
-        tool: "native-diagnostics",
-        kind: "platform",
-        available: false,
-        error: `native diagnostics collection is not implemented for ${input.platform}`,
-      },
-    ]
+    return [platformDescriptorArtifact(input.platform_descriptor, input.reason)]
   }
 
   return [
@@ -88,6 +103,26 @@ async function collectPlatformArtifacts(input: {
         ),
     )),
   ]
+}
+
+function platformDescriptorArtifact(
+  descriptor: NativeDiagnosticPlatformDescriptor,
+  reason: string,
+): NativeDiagnosticArtifact {
+  return {
+    tool: "native-diagnostics",
+    kind: "platform-descriptor",
+    reason,
+    platform: descriptor.platform,
+    status: descriptor.status,
+    available: descriptor.status === "available",
+    error: descriptor.status === "available" ? undefined : descriptor.reason,
+    collectors: descriptor.collectors.map((collector) => `${collector.id}:${collector.status}`),
+    resource_counters: descriptor.resource_counters,
+    share_policy: descriptor.jsonl_share_policy,
+    file_share_policy: descriptor.file_share_policy,
+    cleanup_scope: descriptor.cleanup_scope,
+  }
 }
 
 function procArtifacts(procRoot: string, outputDir: string, target: MemoryTarget, reason: string) {

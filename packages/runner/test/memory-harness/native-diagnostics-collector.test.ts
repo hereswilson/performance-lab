@@ -6,8 +6,51 @@ import { defaultConfig } from "../../src/core/config"
 import { type ProcessRunner } from "../../src/core/ports"
 import { type RunManifest } from "../../src/core/run"
 import { createNativeDiagnosticsCollector } from "../../src/infrastructure/native-diagnostics-collector"
+import { describeNativeDiagnosticsPlatform } from "../../src/modules/native-diagnostics/Domain/native-diagnostic-descriptor"
 
 describe("memory harness native diagnostics collector", () => {
+  test("describes native diagnostic coverage for Linux, Windows, macOS, and unsupported platforms", () => {
+    const linux = describeNativeDiagnosticsPlatform({
+      platform: "linux",
+      tools: [{ tool: "pmap", available: true, acquired: false, path: "/usr/bin/pmap" }],
+      configured_tools: ["pmap"],
+    })
+    const linuxPartial = describeNativeDiagnosticsPlatform({
+      platform: "linux",
+      tools: [{ tool: "pmap", available: false, acquired: false, error: "not found" }],
+      configured_tools: ["pmap"],
+    })
+    const windows = describeNativeDiagnosticsPlatform({ platform: "win32", tools: [], configured_tools: [] })
+    const macos = describeNativeDiagnosticsPlatform({ platform: "darwin", tools: [], configured_tools: [] })
+    const unsupported = describeNativeDiagnosticsPlatform({ platform: "freebsd", tools: [], configured_tools: [] })
+
+    expect(linux).toMatchObject({
+      platform: "linux",
+      status: "available",
+      jsonl_share_policy: "review-before-sharing",
+      file_share_policy: "do-not-share-by-default",
+    })
+    expect(linux.collectors.map((collector) => collector.id)).toEqual(["procfs", "pmap"])
+    expect(linux.resource_counters).toEqual(
+      expect.arrayContaining(["fd_count", "socket_count", "thread_count", "smaps_rss_bytes"]),
+    )
+    expect(linuxPartial).toMatchObject({
+      platform: "linux",
+      status: "partial",
+    })
+    expect(linuxPartial.collectors).toContainEqual(
+      expect.objectContaining({ id: "pmap", status: "unavailable", reason: "not found" }),
+    )
+    expect(windows).toMatchObject({ platform: "win32", status: "partial" })
+    expect(windows.collectors.map((collector) => collector.id)).toEqual([
+      "windows-process-counters",
+      "windows-native-tools",
+    ])
+    expect(macos).toMatchObject({ platform: "darwin", status: "partial" })
+    expect(macos.collectors.map((collector) => collector.id)).toEqual(["macos-process-counters", "macos-native-tools"])
+    expect(unsupported).toMatchObject({ platform: "unknown", status: "unavailable" })
+  })
+
   test("acquires configured tools and writes Linux proc and pmap artifacts", async () => {
     const root = await mkdtemp(join(tmpdir(), "memory-harness-native-"))
     const procRoot = join(root, "proc")
@@ -37,6 +80,19 @@ describe("memory harness native diagnostics collector", () => {
 
       const artifacts = await session.stop()
       expect(calls).toEqual(["which pmap", "sh -lc install pmap", "which pmap", "/usr/bin/pmap -x 42"])
+      expect(artifacts).toContainEqual(
+        expect.objectContaining({
+          tool: "native-diagnostics",
+          kind: "platform-descriptor",
+          platform: "linux",
+          status: "available",
+          available: true,
+          collectors: ["procfs:available", "pmap:available"],
+          share_policy: "review-before-sharing",
+          file_share_policy: "do-not-share-by-default",
+          cleanup_scope: "run-scoped",
+        }),
+      )
       expect(artifacts).toContainEqual({ tool: "pmap", kind: "tool-status", available: true, acquired: true, path: "/usr/bin/pmap" })
       expect(artifacts.some((artifact) => artifact.tool === "procfs" && artifact.kind === "smaps_rollup" && artifact.path)).toBe(true)
       expect(artifacts.some((artifact) => artifact.tool === "pmap" && artifact.kind === "pmap-x" && artifact.path)).toBe(true)
@@ -61,6 +117,16 @@ describe("memory harness native diagnostics collector", () => {
       })
 
       const artifacts = await session.stop()
+      expect(artifacts).toContainEqual(
+        expect.objectContaining({
+          tool: "native-diagnostics",
+          kind: "platform-descriptor",
+          platform: "linux",
+          status: "partial",
+          available: false,
+          collectors: ["procfs:available", "heaptrack:unavailable"],
+        }),
+      )
       expect(artifacts).toContainEqual({ tool: "heaptrack", kind: "tool-status", available: false, acquired: false, error: "not found" })
       expect(artifacts.some((artifact) => artifact.tool === "procfs" && artifact.error)).toBe(true)
     } finally {
@@ -106,6 +172,69 @@ describe("memory harness native diagnostics collector", () => {
       )
       expect(await Bun.file(join(outputDir, "native-diagnostics", "opencode-serve-42-pmap-x.txt")).text()).toContain(
         "native diagnostic pmap timed out after 25ms",
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("records Windows and macOS descriptor artifacts as partial coverage", async () => {
+    const root = await mkdtemp(join(tmpdir(), "memory-harness-native-"))
+    try {
+      for (const platform of ["win32", "darwin"] as const) {
+        const session = await createNativeDiagnosticsCollector(
+          { ...defaultConfig(), native_diagnostics: "auto", native_tools: [] },
+          createProcessRunner([]),
+          { platform },
+        ).start({
+          manifest: createManifest(join(root, platform)),
+          targets: () => [{ pid: 42, label: "opencode-serve" }],
+          checkpoint: async () => {},
+        })
+
+        const artifacts = await session.stop()
+        expect(artifacts).toContainEqual(
+          expect.objectContaining({
+            tool: "native-diagnostics",
+            kind: "platform-descriptor",
+            platform,
+            status: "partial",
+            available: false,
+            share_policy: "review-before-sharing",
+            file_share_policy: "do-not-share-by-default",
+            cleanup_scope: "run-scoped",
+          }),
+        )
+        expect(artifacts.some((artifact) => artifact.kind === "platform")).toBe(false)
+        expect(artifacts.some((artifact) => artifact.error?.includes(`not implemented for ${platform}`))).toBe(false)
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("records unsupported platforms as unavailable native diagnostics coverage", async () => {
+    const root = await mkdtemp(join(tmpdir(), "memory-harness-native-"))
+    try {
+      const session = await createNativeDiagnosticsCollector(
+        { ...defaultConfig(), native_diagnostics: "auto", native_tools: [] },
+        createProcessRunner([]),
+        { platform: "freebsd" },
+      ).start({
+        manifest: createManifest(join(root, "out")),
+        targets: () => [{ pid: 42, label: "opencode-serve" }],
+        checkpoint: async () => {},
+      })
+
+      const artifacts = await session.stop()
+      expect(artifacts).toContainEqual(
+        expect.objectContaining({
+          tool: "native-diagnostics",
+          kind: "platform-descriptor",
+          platform: "unknown",
+          status: "unavailable",
+          available: false,
+        }),
       )
     } finally {
       await rm(root, { recursive: true, force: true })

@@ -24,7 +24,7 @@ export const runtimeTraceMethodCatalog: Record<RuntimeTraceSurface, RuntimeTrace
   server: [
     active("process-start-and-soak", "black-box", ["start_duration_ms", "rss_bytes", "fd_count"]),
     available("local-http-probe", "black-box", ["http_probe_duration_ms", "status_code"]),
-    planned("event-loop-delay", "runtime-hook", ["event_loop_delay_p95_ms", "event_loop_utilization"]),
+    active("event-loop-delay", "runtime-hook", ["event_loop.delay_p95_ms", "event_loop.utilization"]),
     planned("otel-http-spans", "observability", ["request_duration_ms", "route", "status_code"]),
     planned("heap-snapshot-diff", "runtime-hook", ["retained_bytes", "object_count_delta"]),
     planned("cpu-profile", "runtime-hook", ["self_time_ms", "sample_count"]),

@@ -9,7 +9,7 @@ export type UiTraceControl =
 
 export type UiTraceLevel = "smoke" | "interaction" | "hot-path"
 
-export type UiTraceScenarioName = "discover" | "idle" | "scroll"
+export type UiTraceScenarioName = "discover" | "idle" | "scroll" | "click" | "input"
 
 export type UiTracePlanArtifact = {
   schema_version: 1
@@ -108,7 +108,7 @@ function isUiTraceLevel(value: string): value is UiTraceLevel {
 }
 
 function isUiTraceScenarioName(value: string): value is UiTraceScenarioName {
-  return ["discover", "idle", "scroll"].includes(value)
+  return ["discover", "idle", "scroll", "click", "input"].includes(value)
 }
 
 function unique<Value extends string>(values: Value[]): Value[] {

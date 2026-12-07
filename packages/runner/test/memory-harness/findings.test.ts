@@ -340,6 +340,101 @@ describe("memory harness diagnostic findings", () => {
     )
   })
 
+  test("turns high runtime event-loop delay into repair-ready evidence", () => {
+    const finding = diagnoseRun({
+      config: { ...defaultConfig(), workload: "server-trace" },
+      samples: [],
+      resources: [],
+      native: [],
+      runtime_trace: {
+        plan: { workload: "server-trace", surface: "server", status: "completed" },
+        metrics: [
+          {
+            time: "2026-01-01T00:00:00.000Z",
+            surface: "server",
+            span_id: "server-trace.event-loop-delay",
+            name: "event_loop.delay_p95_ms",
+            value: 24,
+            unit: "ms",
+          },
+        ],
+      },
+    }).find((entry) => entry.id === "runtime.event-loop-delay-high")
+
+    expect(finding).toMatchObject({
+      severity: "warning",
+      title: "Runtime event loop delay p95 reached 24.0 ms",
+      evidence: {
+        artifact: "runtime-trace-metrics.jsonl",
+        span_id: "server-trace.event-loop-delay",
+        p95_ms: 24,
+        threshold_ms: 10,
+      },
+    })
+
+    expect(
+      createAgentTasksFromFindings({
+        config: { ...defaultConfig(), workload: "server-trace" },
+        repo_dir: "C:/repo/target-app",
+        evidence_path: "C:/runs/target/evidence.jsonl",
+        findings: [finding!],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        finding_id: "runtime.event-loop-delay-high",
+        verification_workload: "server-trace",
+        success_threshold: { metric: "p95_ms", max: 19 },
+      }),
+    ])
+  })
+
+  test("turns slow UI scenarios into repair-ready evidence", () => {
+    const finding = diagnoseRun({
+      config: { ...defaultConfig(), workload: "ui-trace" },
+      samples: [],
+      resources: [],
+      native: [],
+      ui_trace: {
+        plan: { status: "completed" },
+        scenarios: [
+          {
+            scenario_id: "click",
+            target_id: "page-1",
+            status: "passed",
+            duration_ms: 850,
+          },
+        ],
+      },
+    }).find((entry) => entry.id === "ui.trace-scenario-slow")
+
+    expect(finding).toMatchObject({
+      severity: "warning",
+      title: "UI scenario click took 850.0 ms",
+      evidence: {
+        artifact: "ui-scenarios.jsonl",
+        scenario_id: "click",
+        target_id: "page-1",
+        duration_ms: 850,
+        threshold_ms: 500,
+      },
+    })
+
+    expect(
+      createAgentTasksFromFindings({
+        config: { ...defaultConfig(), workload: "ui-trace" },
+        repo_dir: "C:/repo/target-app",
+        evidence_path: "C:/runs/target/evidence.jsonl",
+        findings: [finding!],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        finding_id: "ui.trace-scenario-slow",
+        verification_workload: "ui-trace",
+        success_threshold: { metric: "duration_ms", max: 680 },
+      }),
+    ])
+  })
+
   test("flags invalid sample timestamps as data quality findings", () => {
     expect(
       diagnoseRun({

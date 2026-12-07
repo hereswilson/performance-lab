@@ -101,7 +101,7 @@ UI trace runs launch the declared app command and, when a local CDP endpoint is 
 - `--workload ui-trace`: run the executable UI trace workload
 - `--ui-trace-control electron-cdp|browser-cdp`: choose the local control adapter; `auto` falls back from CDP to a skipped plan when no endpoint is declared
 - `--ui-trace-level smoke|interaction|hot-path`: select trace depth
-- `--ui-trace-scenario discover|idle|scroll`: select safe scenarios
+- `--ui-trace-scenario discover|idle|scroll|click|input`: select safe scenarios
 - `--ui-trace-scenario-budget-ms <ms>`: bound each scenario
 
 UI trace writes `ui-trace-plan.json`, `ui-targets.jsonl`, `ui-scenarios.jsonl`, and `ui-trace-events.jsonl`. With `--cdp-metrics`, renderer heap and DOM growth become normal findings and agent tasks.
@@ -162,7 +162,7 @@ Useful workloads:
 - `session-resume`: seeds sessions, restarts `opencode serve`, and repeatedly reloads session/message state
 - `sse-close-wait`: opens stalled SSE clients, creates activity, aborts clients, and samples socket state
 - `sync-event-slices`: starts fresh `opencode serve` phases for sync replay, sync history JSON materialization, SSE backlog, local SSE fanout/close, and global SSE fanout/close behavior
-- `ui-trace`: launches a declared UI target command, attaches to a local browser/Electron CDP endpoint when configured, runs bounded discover/idle/scroll scenarios, and records renderer trace artifacts plus CDP-backed heap/DOM findings
+- `ui-trace`: launches a declared UI target command, attaches to a local browser/Electron CDP endpoint when configured, runs bounded discover/idle/scroll/click/input scenarios, and records renderer trace artifacts plus CDP-backed heap/DOM findings
 - `cli-trace`, `startup-trace`, `server-trace`, `tui-trace`, `ipc-trace`, `io-artifact-trace`, `agent-loop-trace`: generic runtime trace family for command, startup, service, terminal, protocol, artifact IO, and agent-loop surfaces
 - `webkit-gtk-smoke`: on Linux/WSLg, launches a generated GTK/WebKit2 smoke window and samples the WebKitGTK process tree; if GI/WebKitGTK packages are missing it records an install hint instead of failing
 
@@ -192,7 +192,7 @@ Outputs are written under `tmp/memory-harness/<run-id>` by default:
 - `baseline-cache/` when cache modes are enabled
 - `repo/`
 
-`summary.json` and `summary.md` include diagnostic findings for repeatable symptoms such as RSS growth, FD/socket growth, CLOSE_WAIT sockets, slow runtime trace spans, incomplete trace runs, renderer heap/DOM growth, child native private-dirty growth, and unavailable native tools. Runs also emit structured `evidence.jsonl`, bounded `agent-tasks.jsonl`, provider-tagged `agent-attempts.jsonl`, optional `agent-patch-rejections.jsonl`, optional `agent-rollbacks.jsonl`, optional `cdp-metrics.jsonl`, optional runtime/UI trace artifacts, and `model-evaluations.jsonl` when model evaluation artifacts are recorded. Treat findings as triage pointers: keep the raw JSONL telemetry with the summary so the signal is reproducible and fixable. Workloads can mark post-warmup memory and resource baselines; growth findings then compare from those markers forward so startup allocation is separated from ongoing retention.
+`summary.json` and `summary.md` include diagnostic findings for repeatable symptoms such as RSS growth, FD/socket growth, CLOSE_WAIT sockets, slow runtime trace spans, high event-loop delay, incomplete trace runs, slow UI scenarios, renderer heap/DOM growth, child native private-dirty growth, and unavailable native tools. Runs also emit structured `evidence.jsonl`, bounded `agent-tasks.jsonl`, provider-tagged `agent-attempts.jsonl`, optional `agent-patch-rejections.jsonl`, optional `agent-rollbacks.jsonl`, optional `cdp-metrics.jsonl`, optional runtime/UI trace artifacts, and `model-evaluations.jsonl` when model evaluation artifacts are recorded. Treat findings as triage pointers: keep the raw JSONL telemetry with the summary so the signal is reproducible and fixable. Workloads can mark post-warmup memory and resource baselines; growth findings then compare from those markers forward so startup allocation is separated from ongoing retention.
 
 ## Diagnostic Slices
 
@@ -200,7 +200,7 @@ Use one narrow workload first, then repeat the same command across versions or p
 
 - Desktop wrapper retention: use `--workload desktop-webkit --mode combined --duration-ms 60000 --native-diagnostics auto`. In this repo the workload runs `packages/desktop/scripts/predev.ts`, starts the local `electron-vite dev` wrapper directly, isolates desktop state with `OPENCODE_TEST_ONBOARDING=1`, and records `desktop-webkit.warmup.complete` as the resource baseline. Use `--desktop-command <app-command>` plus `--desktop-arg` only for installed builds or non-repo wrappers.
 - Generic Electron pressure: use `--workload electron-pressure --mode combined --duration-ms 60000 --desktop-command <app-command>` to run the same startup, warmup, and soak pressure loop with additive `electron-pressure.*` labels. Add `--cdp-metrics --cdp-endpoint http://127.0.0.1:9222` when the target exposes a local debugging endpoint.
-- UI renderer trace: use `--workload ui-trace --mode combined --duration-ms 60000 --desktop-command <app-command> --cdp-metrics --cdp-endpoint http://127.0.0.1:9222 --ui-trace-control electron-cdp` to discover renderer targets, run safe discover/idle/scroll scenarios, and turn renderer heap or DOM growth into normal findings for drilldown.
+- UI renderer trace: use `--workload ui-trace --mode combined --duration-ms 60000 --desktop-command <app-command> --cdp-metrics --cdp-endpoint http://127.0.0.1:9222 --ui-trace-control electron-cdp` to discover renderer targets, run safe discover/idle/scroll/click/input scenarios, and turn renderer heap or DOM growth into normal findings for drilldown.
 - Generic runtime traces: use `--workload cli-trace|startup-trace|server-trace|tui-trace|ipc-trace|io-artifact-trace|agent-loop-trace --mode combined --desktop-command <app-command>` to produce shared runtime trace spans, events, metrics, and speed findings for non-UI surfaces.
 - WebKitGTK smoke target: use `--workload webkit-gtk-smoke --mode combined --duration-ms 60000 --native-diagnostics auto` under Linux/WSLg. On Ubuntu/WSL, the target needs `python3-gi`, `gir1.2-gtk-3.0`, and `gir1.2-webkit2-4.1`. This workload records `webkit-gtk-smoke.warmup.complete` as the resource baseline, so startup FD/process growth does not mask continued WebKit retention.
 - File content route isolation: use `--workload file-read-repeat --workspace-count 1 --steps 60` and compare it with `--workspace-count 6 --steps 10` to separate repeated reads from multi-workspace fan-out.

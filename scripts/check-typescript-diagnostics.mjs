@@ -7,6 +7,11 @@ const args = process.argv.slice(2)
 const hasFlag = (flag) => args.includes(flag)
 const workspaceRoot = process.cwd()
 const tsc = join(workspaceRoot, "node_modules", ".bin", process.platform === "win32" ? "tsc.exe" : "tsc")
+const budgetPolicy = {
+  id: "trace-before-budget-increase",
+  doc: "docs/typescript-performance-policy.md",
+  traceFlag: "--generateTrace",
+}
 
 const targets = [
   {
@@ -20,6 +25,7 @@ const targets = [
       checkTimeMs: 12000,
       totalTimeMs: 25000,
     },
+    budgetPolicy,
     namedTypeDeclarations: {
       root: "packages/runner/src",
       defaultBudget: 20,
@@ -47,6 +53,7 @@ const targets = [
       checkTimeMs: 10000,
       totalTimeMs: 20000,
     },
+    budgetPolicy,
   },
 ]
 
@@ -69,6 +76,11 @@ if (hasFlag("--json")) {
     for (const finding of report.findings) {
       process.stdout.write(`  - ${finding.metric}: ${finding.actual} > ${finding.budget}\n`)
     }
+    if (report.findings.length > 0) {
+      process.stdout.write(
+        `  policy=${report.budget_policy.id} doc=${report.budget_policy.doc} trace="${report.trace_command}"\n`,
+      )
+    }
   }
 }
 
@@ -84,9 +96,12 @@ function runTarget(target) {
     process.stderr.write(output)
     return {
       label: target.label,
+      project: target.project,
       status: "fail",
       metrics: parseTypeScriptExtendedDiagnostics(output),
       findings: [{ metric: "typecheck", actual: result.status ?? 1, budget: 0 }],
+      budget_policy: target.budgetPolicy,
+      trace_command: traceCommand(target),
     }
   }
   const metrics = parseTypeScriptExtendedDiagnostics(output)
@@ -96,7 +111,19 @@ function runTarget(target) {
     return actual > budget ? [{ metric, actual, budget }] : []
   })
   findings.push(...namedTypeDeclarationFindings(target.namedTypeDeclarations))
-  return { label: target.label, status: findings.length === 0 ? "pass" : "fail", metrics, findings }
+  return {
+    label: target.label,
+    project: target.project,
+    status: findings.length === 0 ? "pass" : "fail",
+    metrics,
+    findings,
+    budget_policy: target.budgetPolicy,
+    trace_command: traceCommand(target),
+  }
+}
+
+function traceCommand(target) {
+  return `tsc -p ${target.project} --noEmit ${target.budgetPolicy.traceFlag} tmp/typescript-traces/${target.label}`
 }
 
 function parseTypeScriptExtendedDiagnostics(output) {

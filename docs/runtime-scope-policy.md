@@ -11,5 +11,10 @@ Use run-scoped cleanup for started processes, CDP sessions, snapshot endpoints,
 temporary servers, native diagnostics sessions, and other resources that must
 not outlive the run that created them.
 
+Native probe hosts are optional run-scoped resources. They remain default-off
+until benchmark and smoke evidence proves lower observer overhead or platform
+diagnostic value, and every probe path must fall back to the TypeScript
+collector when unavailable, incomplete, or slower.
+
 Effect is allowed for this orchestration in `Application` and `Infrastructure`.
 The domain model and `PublicAPI` remain runtime-independent.

@@ -138,6 +138,89 @@ describe("runtime trace workloads", () => {
     }
   })
 
+  test("records active server event-loop delay runtime-hook evidence", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-runtime-trace-"))
+    const repo = join(root, "repo")
+    await mkdir(repo, { recursive: true })
+    await writeFile(join(repo, "README.md"), "runtime trace")
+
+    try {
+      const summary = await runExperiment({
+        config: {
+          ...defaultConfig(),
+          workload: "server-trace",
+          mode: "combined",
+          repo_dir: repo,
+          output_root: join(root, "runs"),
+          desktop_command: "fake-server",
+          desktop_args: ["--port", "4096"],
+          duration_ms: 20,
+          sample_ms: 10_000,
+        },
+        workload: createRuntimeTraceWorkload({ name: "server-trace", surface: "server" }),
+        process_runner: {
+          run: async (command, args) => ({ command, args, exit_code: 0, stdout: "", stderr: "" }),
+          start: (command, args) => {
+            blockEventLoop(30)
+            return runningProcess(command, args)
+          },
+        },
+        memory_sampler: staticMemorySampler(),
+        create_artifact_store: createJsonlArtifactStore,
+        opencode: { startServe: async () => runningProcess("opencode", []) },
+        create_synthetic_repo: async () => {},
+        find_heap_snapshots: async () => [],
+      })
+
+      const plan = JSON.parse(await readFile(join(summary.output_dir, "runtime-trace-plan.json"), "utf8"))
+      expect(plan.methods).toContainEqual(
+        expect.objectContaining({
+          id: "event-loop-delay",
+          status: "active",
+          source: "runtime-hook",
+        }),
+      )
+      expect(await readJsonl(join(summary.output_dir, "runtime-trace-spans.jsonl"))).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            span_id: "server-trace.event-loop-delay",
+            surface: "server",
+            name: "event-loop-delay",
+            status: "passed",
+          }),
+        ]),
+      )
+      const metrics = await readJsonl(join(summary.output_dir, "runtime-trace-metrics.jsonl"))
+      expect(metrics).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            span_id: "server-trace.event-loop-delay",
+            name: "event_loop.delay_p95_ms",
+            unit: "ms",
+          }),
+          expect.objectContaining({
+            span_id: "server-trace.event-loop-delay",
+            name: "event_loop.utilization",
+          }),
+        ]),
+      )
+      const p95 = metrics.find((row: any) => row.name === "event_loop.delay_p95_ms") as { value?: number } | undefined
+      expect(p95?.value).toBeGreaterThan(0)
+      expect((await readJsonl(join(summary.output_dir, "runtime-trace-events.jsonl"))).map((row: any) => row.name)).toContain(
+        "runtime-trace.event-loop-delay.finished",
+      )
+      expect(summary.findings).toContainEqual(
+        expect.objectContaining({
+          id: "runtime.event-loop-delay-high",
+          evidence: expect.objectContaining({ p95_ms: expect.any(Number), threshold_ms: 10 }),
+        }),
+      )
+      expect(summary.agent_tasks).toBeGreaterThan(0)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("plans deeper renderer, memory, CPU, server, build, and platform trace packs", () => {
     const plan = runtimeTraceDrilldownPlan({
       surface: "cli",
@@ -262,6 +345,13 @@ function staticMemorySampler(): MemorySampler {
       source: "test",
       rss_bytes: 10_000_000,
     }),
+  }
+}
+
+function blockEventLoop(durationMs: number) {
+  const start = performance.now()
+  while (performance.now() - start < durationMs) {
+    // Intentionally block to exercise the bounded event-loop delay runtime hook.
   }
 }
 

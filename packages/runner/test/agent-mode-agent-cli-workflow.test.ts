@@ -2110,6 +2110,54 @@ describe("agent CLI opencode workflow", () => {
     }
   })
 
+  test("release gate accepts reviewed support catalog plus scorecard while keeping autonomy default-off", async () => {
+    const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-support-catalog-scorecard-"))
+    const catalogPath = join(root, "agent-adapter-support.json")
+    const scorecardPath = join(root, "agent-adapter-scorecard.json")
+    const lines: string[] = []
+
+    try {
+      await mkdir(root, { recursive: true })
+      await writeFile(catalogPath, JSON.stringify(forgedSupportedCatalog()))
+      await writeFile(scorecardPath, JSON.stringify(candidateScorecard()))
+      await writeFile(
+        join(root, "agent-attempts.jsonl"),
+        [
+          conformanceAttempt("conformance-summary-alias-conformance"),
+          smokeAttempt("smoke-success"),
+          smokeAttempt("smoke-failure", "rejected"),
+        ].join("\n"),
+      )
+      await writeFile(
+        join(root, "agent-reviews.jsonl"),
+        [
+          acceptedReview("conformance-summary-alias-conformance"),
+          acceptedReview("smoke-success"),
+          acceptedReview("smoke-failure"),
+        ].join("\n"),
+      )
+
+      await runCli(
+        ["agent", "release-gate", "--support-catalog", catalogPath, "--scorecard", scorecardPath],
+        undefined,
+        (line) => lines.push(line),
+      )
+
+      expect(JSON.parse(lines.join("\n"))).toMatchObject({
+        status: "blocked",
+        missing: [],
+        blocked_reasons: ["autonomous-repair-default-off"],
+        real_provider_adapters: ["opencode-local"],
+        default_policy: {
+          autonomous_repair_default: false,
+          explicit_release_required: true,
+        },
+      })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("rejects support catalogs with malformed supported adapter records", async () => {
     const root = await mkdtemp(join(tmpdir(), "performance-lab-agent-support-catalog-record-"))
     const catalogPath = join(root, "agent-adapter-support.json")
@@ -2986,6 +3034,50 @@ function forgedSupportedCatalog() {
       },
     ],
     supported_real_provider_adapters: ["opencode-local"],
+  }
+}
+
+function candidateScorecard() {
+  return {
+    schema_version: 1,
+    kind: "golden-corpus-adapter-scorecard",
+    corpus: { id: "phase5-golden-corpus" },
+    adapter: opencodeAdapter(),
+    autonomous_repair_enabled: false,
+    totals: {
+      cases: 1,
+      accepted: 1,
+      rejected: 0,
+      inconclusive: 0,
+      missing_attempts: 0,
+      verified: 1,
+      in_scope: 1,
+      policy_violations: 0,
+      rollbacks_required: 0,
+      runtime_ms: 1000,
+      cost_usd: 0,
+    },
+    rates: {
+      acceptance: 1,
+      verification: 1,
+      missing_attempt: 0,
+      rollback: 0,
+    },
+    readiness: { status: "candidate", blockers: [] },
+    cases: [
+      {
+        case_id: "summary-regression",
+        finding_id: "summary-regression",
+        status: "accepted",
+        selected_attempt_id: "scorecard-summary",
+        required_tests: ["bun test packages/runner/test/memory-harness/cli-main.test.ts"],
+        changed_files: ["packages/runner/src/summary.ts"],
+        verified: true,
+        in_scope: true,
+        policy_violations: [],
+        rollback_required: false,
+      },
+    ],
   }
 }
 

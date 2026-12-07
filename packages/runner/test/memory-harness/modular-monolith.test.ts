@@ -361,6 +361,29 @@ describe("memory harness modular monolith", () => {
     expect(diagnostics).not.toContain("instantiations: 160000")
   })
 
+  test("requires trace evidence before TypeScript diagnostics budgets are raised", () => {
+    const policyPath = join(repoRoot, "docs", "typescript-performance-policy.md")
+    const diagnostics = readFileSync(join(repoRoot, "scripts", "check-typescript-diagnostics.mjs"), "utf8")
+    const packageJson = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+      scripts: Record<string, string>
+    }
+
+    expect(existsSync(policyPath)).toBe(true)
+    const policy = readFileSync(policyPath, "utf8")
+
+    expect(policy).toContain("TypeScript Performance Policy")
+    expect(policy).toContain("Budget Increase Gate")
+    expect(policy).toContain("tsc --generateTrace")
+    expect(policy).toContain("extendedDiagnostics")
+    expect(policy).toContain("Prefer `interface extends`")
+    expect(policy).toContain("Name complex conditional and mapped types")
+    expect(policy).toContain("Do not raise diagnostics budgets without trace evidence")
+    expect(diagnostics).toContain("trace-before-budget-increase")
+    expect(diagnostics).toContain("docs/typescript-performance-policy.md")
+    expect(diagnostics).toContain("--generateTrace")
+    expect(packageJson.scripts["typecheck:self-profile"]).toBe("bun scripts/typescript-self-profile.mjs")
+  })
+
   test("keeps large source files explicitly justified", () => {
     const largeFiles = files(harnessRoot)
       .filter((path) => path.endsWith(".ts"))

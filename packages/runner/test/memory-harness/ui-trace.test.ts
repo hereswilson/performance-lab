@@ -87,6 +87,58 @@ describe("UI trace workload", () => {
     ])
   })
 
+  test("drives bounded click and input scenarios when explicitly requested", async () => {
+    const expressions: string[] = []
+    const controller = createCdpUiTraceController({
+      endpoint: "http://127.0.0.1:9222",
+      timeout_ms: 250,
+      transport: {
+        listTargets: async () => [
+          { id: "page-1", type: "page", title: "App", url: "app://index", webSocketDebuggerUrl: "ws://cdp/page-1" },
+        ],
+        sendCommands: async (_webSocketUrl, commands) => {
+          const evaluate = commands.find((command) => command.method === "Runtime.evaluate")
+          const expression = String(evaluate?.params?.expression ?? "")
+          expressions.push(expression)
+          return {
+            "Runtime.evaluate": {
+              result: {
+                value: expression.includes("performanceLabInputProbe")
+                  ? { typed: true, restored: true, input_count: 2 }
+                  : { clicked: true, candidate_count: 3, target: { tag: "BUTTON", role: "tab" } },
+              },
+            },
+            "Performance.getMetrics": { metrics: [] },
+          }
+        },
+      },
+    })
+
+    const artifacts = await controller.trace({
+      workload_name: "ui-trace",
+      trace_levels: ["interaction", "hot-path"],
+      scenarios: ["click", "input"],
+      scenario_budget_ms: 1_000,
+    })
+
+    expect(artifacts.plan).toMatchObject({
+      status: "completed",
+      scenarios: ["click", "input"],
+    })
+    expect(artifacts.scenarios.map((scenario) => `${scenario.scenario_id}:${scenario.status}`)).toEqual([
+      "click:passed",
+      "input:passed",
+    ])
+    expect(artifacts.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "ui.scenario.result", scenario_id: "click" }),
+        expect.objectContaining({ name: "ui.scenario.result", scenario_id: "input" }),
+      ]),
+    )
+    expect(expressions[0]).toContain("data-performance-lab-safe")
+    expect(expressions[1]).toContain("performanceLabInputProbe")
+  })
+
   test("ignores browser-internal and blank CDP page targets", async () => {
     const calls: string[] = []
     const controller = createCdpUiTraceController({

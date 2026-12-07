@@ -16,6 +16,35 @@ locally runnable or controllable application, regardless of implementation
 language. It should choose probes by declared capabilities and measured evidence,
 not by assuming one language, framework, or runtime.
 
+### Cross-Language And Cross-Platform Target
+
+The long-term target is coverage of any application language and platform through
+capability-based adapters. This is a product target, not a claim of universal
+support today. The current promise is: measure locally runnable apps across
+languages, with deeper diagnostics where supported.
+
+Track progress through B-002 (black-box measurement), B-007 (UI workflows),
+B-009 (platform collectors), B-013 (runtime adapters), B-016 (compatibility
+evidence), and B-018 (specialized hosts and devices).
+
+Acceptance criteria for expanding coverage:
+
+- Report support separately for black-box measurement, workflow automation,
+  and deep profiling; support at one level does not imply the others.
+- Establish Windows, Linux, and macOS execution and smoke-test coverage on the
+  corresponding environments. Treat Docker and WSL as distinct environments,
+  not proof of native platform parity. Expand device and hosted-app coverage
+  through explicit adapters.
+- Record supported runtime, OS, architecture, adapter version, known gaps, and
+  artifact-backed smoke evidence in the support matrix. Missing capabilities
+  must produce partial, unavailable, or skipped results with reasons.
+- Attribute measurements to the target process or runtime explicitly. Runner
+  event-loop delay and other observer metrics must not be reported as target
+  diagnostics; validate observer overhead with representative fixtures.
+- Keep TypeScript as the orchestration layer and add native collectors only
+  when measured overhead or required platform capabilities justify them.
+  Target-language support must not require rewriting the core runner.
+
 The core flow remains:
 
 1. discover target capabilities
@@ -57,12 +86,12 @@ load/soak behavior, and interoperable evidence formats.
 | B-002 | P0 | supported | Universal black-box target path | Any declared local command app can be dry-run planned, explicitly executed, measured, and handed off to `orient`/`plan-next` without providers or repairs running by default. | [target-capabilities.ts](../packages/runner/src/contracts/target-capabilities.ts), [agent-target-improvement.ts](../packages/runner/src/cli/agent-target-improvement.ts), [cli-main.test.ts](../packages/runner/test/memory-harness/cli-main.test.ts) | Keep the cross-language fixture campaign covered in `bun run verify`; add required fixtures only when new target families become popular enough or need app-specific adapters. |
 | B-003 | P0 | supported | Whole-app campaign planning | Generate workflow matrices, coverage ledgers, resource profile matrices, target configs, skipped surfaces, blind spots, next-probe context, and coverage rollups from local repo metadata and completed runs. | [whole-app-profile-campaign.ts](../packages/runner/src/modules/agent-mode/Domain/whole-app-profile-campaign.ts), [coverage-ledger-rollup.ts](../packages/runner/src/cli/coverage-ledger-rollup.ts), [agent-next-plan.ts](../packages/runner/src/cli/agent-next-plan.ts), [cli-main.test.ts](../packages/runner/test/memory-harness/cli-main.test.ts), [ecosystem-coverage-catalog.md](ecosystem-coverage-catalog.md) | Keep `coverage_rollup` covered in `bun run verify`; expand rollup history only when multi-run campaign dashboards or richer resource-profile comparisons need it. |
 | B-004 | P0 | supported | Assessment results | Keep assessment layers separate from memory/speed modes and write useful passive `assessments.json` evidence for correctness, resources, security, reliability, observability, supply chain, startup, compatibility, accessibility, and agent safety. | [run-assessment-layers.md](run-assessment-layers.md), [assessment.ts](../packages/runner/src/contracts/assessment.ts), [assessments.ts](../packages/runner/src/modules/artifact-reporting/Domain/assessments.ts), [run-experiment.test.ts](../packages/runner/test/memory-harness/run-experiment.test.ts) | Keep passive assessment generation covered by `bun run verify`; expand deeper security, supply-chain, compatibility, and accessibility checks through B-015/B-016/B-017 rather than widening measurement modes. |
-| B-005 | P0 | partial | TypeScript architecture overhead | Keep TypeScript type counts and instantiations from becoming a hidden architecture smell while preserving useful contracts. | [check-typescript-diagnostics.mjs](../scripts/check-typescript-diagnostics.mjs), [modular-monolith.test.ts](../packages/runner/test/memory-harness/modular-monolith.test.ts) | Track type diagnostics in recurring self-profile runs and reduce hotspots only when they simplify code or remove accidental heavy imports. |
-| B-006 | P1 | partial | Runtime trace drilldown | Expand active trace surfaces from black-box command/span/resource evidence into runtime hooks and platform profilers where evidence justifies it. | [runtime-trace.ts](../packages/runner/src/modules/runtime-trace/Domain/runtime-trace.ts), [runtime-trace-catalog.ts](../packages/runner/src/modules/runtime-trace/Domain/runtime-trace-catalog.ts) | Promote one planned method per surface to active behind tests, starting with server event-loop delay or platform profiler evidence. |
-| B-007 | P1 | partial | UI trace and desktop/browser control | Use browser/Electron CDP where available, keep UI interactions bounded, and record trace artifacts without making UI control mandatory for non-UI targets. | [ui-trace-workload.ts](../packages/runner/src/modules/ui-trace/Application/ui-trace-workload.ts), [cdp-ui-trace.ts](../packages/runner/src/modules/ui-trace/Infrastructure/cdp-ui-trace.ts) | Add scenario scripting beyond discover/idle/scroll and connect UI trace findings to drilldown/repair tasks. |
-| B-008 | P1 | planned | Rust/native probe host | Add an optional low-overhead native probe package for process tree sampling, resource counters, platform diagnostics, and large trace/profile parsing while keeping the TypeScript runner as the control plane. | [run-oriented-architecture.md](run-oriented-architecture.md), [runtime-scope-policy.md](runtime-scope-policy.md) | TDD a native probe contract first, then benchmark observer overhead against the current TypeScript/Linux proc collector before moving more work. |
-| B-009 | P1 | partial | Native diagnostics and resource collectors | Improve platform-specific process, memory, FD/socket/thread, CPU, disk, and native diagnostic collection without leaking sensitive artifacts. | [native-diagnostics-collector.ts](../packages/runner/src/modules/native-diagnostics/Infrastructure/native-diagnostics-collector.ts), [artifact-access-matrix.md](artifact-access-matrix.md) | Add Windows and macOS collector descriptors, then prove unavailable platforms return explicit partial artifacts rather than false success. |
-| B-010 | P1 | blocked | Real provider adapters and autonomous repair gate | Promote real coding-agent provider adapters only after conformance, smoke, review, sandbox, source-control, verification, and golden-corpus scorecard gates pass. Autonomous repair remains default-off. | [agent.json](../.well-known/performance-lab/agent.json), [agent-command-and-tool-contract-policy.md](agent-command-and-tool-contract-policy.md) | Clear a real provider support catalog plus golden-corpus adapter scorecard, then keep `autonomous_repair_default: false` until a separate release decision. |
+| B-005 | P0 | supported | TypeScript architecture overhead | Keep TypeScript type counts, instantiations, and self-profile summaries visible without turning useful contracts into a vanity metric. | [check-typescript-diagnostics.mjs](../scripts/check-typescript-diagnostics.mjs), [typescript-self-profile.mjs](../scripts/typescript-self-profile.mjs), [typescript-performance-policy.md](typescript-performance-policy.md), [typescript-self-profile.test.ts](../packages/runner/test/typescript-self-profile.test.ts), [modular-monolith.test.ts](../packages/runner/test/memory-harness/modular-monolith.test.ts) | Keep diagnostics budgets, named-type budgets, trace-before-budget-increase policy, and opt-in self-profile summaries covered in `bun run verify`; raw traces remain opt-in and local-only review-before-sharing. |
+| B-006 | P1 | supported | Runtime trace drilldown | Expand active trace surfaces from black-box command/span/resource evidence into runtime hooks where evidence justifies it; server traces now collect bounded event-loop-delay evidence. | [runtime-trace.ts](../packages/runner/src/modules/runtime-trace/Domain/runtime-trace.ts), [runtime-trace-catalog.ts](../packages/runner/src/modules/runtime-trace/Domain/runtime-trace-catalog.ts), [runtime-trace-workload.ts](../packages/runner/src/modules/runtime-trace/Application/runtime-trace-workload.ts), [findings.test.ts](../packages/runner/test/memory-harness/findings.test.ts), [runtime-trace.test.ts](../packages/runner/test/memory-harness/runtime-trace.test.ts) | Keep server event-loop delay covered in `bun run verify`; promote additional runtime hooks or platform profilers only after a target fixture proves the extra attribution is needed. |
+| B-007 | P1 | supported | UI trace and desktop/browser control | Use browser/Electron CDP where available, keep UI interactions bounded, and record trace artifacts without making UI control mandatory for non-UI targets. | [ui-trace-workload.ts](../packages/runner/src/modules/ui-trace/Application/ui-trace-workload.ts), [cdp-ui-trace.ts](../packages/runner/src/modules/ui-trace/Infrastructure/cdp-ui-trace.ts), [ui-trace.test.ts](../packages/runner/test/memory-harness/ui-trace.test.ts), [findings.test.ts](../packages/runner/test/memory-harness/findings.test.ts) | Keep click/input UI scenarios, partial/unavailable handling, and slow/failing scenario findings covered in `bun run verify`; add app-specific UI adapters only when generic CDP scenarios cannot explain a stable finding. |
+| B-008 | P1 | supported | Rust/native probe host | Add optional low-overhead native probes only when benchmark evidence beats the current TypeScript control-plane collector and required capabilities are complete. | [native-probe.ts](../packages/runner/src/modules/process-sampling/Domain/native-probe.ts), [native-probe.test.ts](../packages/runner/test/memory-harness/native-probe.test.ts), [run-oriented-architecture.md](run-oriented-architecture.md), [runtime-scope-policy.md](runtime-scope-policy.md) | Keep the native probe benchmark, missing-capability fallback, unavailable fallback, and slower-probe fallback covered in `bun run verify`; implement an actual Rust host only after smoke evidence proves lower observer overhead or platform attribution value. |
+| B-009 | P1 | supported | Native diagnostics and resource collectors | Improve platform-specific process, memory, FD/socket/thread, CPU, disk, and native diagnostic collection without leaking sensitive artifacts. | [native-diagnostic-descriptor.ts](../packages/runner/src/modules/native-diagnostics/Domain/native-diagnostic-descriptor.ts), [native-diagnostics-collector.ts](../packages/runner/src/modules/native-diagnostics/Infrastructure/native-diagnostics-collector.ts), [native-diagnostics-collector.test.ts](../packages/runner/test/memory-harness/native-diagnostics-collector.test.ts), [artifact-access-matrix.md](artifact-access-matrix.md) | Keep Linux available/partial descriptors and Windows, macOS, and unsupported-platform partial/unavailable artifacts covered in `bun run verify`; add active platform collectors only behind explicit descriptor and artifact-policy tests. |
+| B-010 | P1 | supported | Real provider adapters and autonomous repair gate | Promote real coding-agent provider adapters only after conformance, smoke, review, sandbox, source-control, verification, and golden-corpus scorecard gates pass. Autonomous repair remains default-off. | [provider-adapter-support.ts](../packages/runner/src/modules/agent-mode/Domain/provider-adapter-support.ts), [golden-corpus-adapter-scorecard.ts](../packages/runner/src/modules/agent-mode/Domain/golden-corpus-adapter-scorecard.ts), [agent-readiness.ts](../packages/runner/src/cli/agent-readiness.ts), [agent-mode-agent-cli-workflow.test.ts](../packages/runner/test/agent-mode-agent-cli-workflow.test.ts), [agent-mode-provider-adapter-support.test.ts](../packages/runner/test/agent-mode-provider-adapter-support.test.ts), [agent-mode-readiness.test.ts](../packages/runner/test/agent-mode-readiness.test.ts), [agent-command-and-tool-contract-policy.md](agent-command-and-tool-contract-policy.md) | Keep release-gate provider and scorecard evidence blockers clearable only through reviewed support catalogs and candidate golden-corpus scorecards, while `autonomous_repair_default: false` remains enforced in `bun run verify`. |
 | B-011 | P1 | partial | Agent interoperability | Keep read-only MCP stdio, ACP bridge descriptor, local JSON gateway, Code Mode handoff, and artifact-backed interface evaluation aligned around the same tool contract. | [agent-command-and-tool-contract-policy.md](agent-command-and-tool-contract-policy.md), [testing-governance.md](testing-governance.md) | Add compatibility smoke fixtures for at least one external agent client consuming the read-only MCP descriptor. |
 | B-012 | P1 | partial | Knowledge and heuristic improvement loop | Learn from local outcomes and optional redacted telemetry without making upload or pack promotion automatic. | [telemetry-collector-runbook.md](telemetry-collector-runbook.md), [testing-governance.md](testing-governance.md) | Add dashboard/report links that show pack quality, corpus quality, drift, and promotion blockers from real run artifacts. |
 | B-013 | P1 | planned | First ecosystem runtime adapters | Add concrete runtime adapters where they unlock evidence that black-box runs cannot see: Node inspector, JVM/JFR, .NET EventPipe, Go pprof, Python profiler, and native symbol/perf import. | [ecosystem-coverage-catalog.md](ecosystem-coverage-catalog.md), [target-capabilities.ts](../packages/runner/src/contracts/target-capabilities.ts) | For each adapter, require a target descriptor, local fixture, artifact policy, smoke run, and support-matrix row before marking beyond experimental. |
@@ -125,33 +154,37 @@ true for the product.
 - Goal: Keep TypeScript type counts and instantiations visible enough that they
   catch architecture drift without pressuring useful contracts out of the code.
 - Done when: Diagnostics budgets pass in verification, recurring self-profile
-  runs track type overhead, and any reduction work removes real duplication or
-  accidental heavy imports rather than chasing a vanity cap.
+  runs track type overhead, budget increases require local trace evidence, and
+  any reduction work removes real duplication or accidental heavy imports rather
+  than chasing a vanity cap.
 
 ### B-006 Runtime Trace Drilldown
 
 - Goal: Promote runtime trace surfaces only when black-box command, span, or
   resource evidence shows that deeper runtime attribution is needed.
-- Done when: At least one active runtime hook or platform profiler writes
-  bounded trace artifacts, records attribution evidence, and can feed
-  drilldown or repair planning from a stable finding.
+- Done when: Server runtime traces mark `event-loop-delay` active, write bounded
+  event-loop delay metrics and events, and turn high p95 delay into evidence and
+  repair-task thresholds. Additional hooks stay planned until target fixtures
+  prove they add attribution beyond black-box spans and resource evidence.
 
 ### B-007 UI Trace And Desktop/Browser Control
 
 - Goal: Make browser, Electron, and desktop UI tracing useful for UI targets
   while keeping UI control optional for non-UI targets.
-- Done when: Scenario scripts safely discover and interact with CDP targets,
-  record bounded trace artifacts, handle partial/unavailable targets
-  explicitly, and connect UI findings to drilldown or repair tasks.
+- Done when: Scenario scripts safely discover, idle, scroll, click safe
+  controls, and exercise reversible input through CDP targets; traces record
+  bounded artifacts, handle partial/unavailable targets explicitly, and connect
+  slow or failed UI findings to repair-task thresholds.
 
 ### B-008 Rust/Native Probe Host
 
 - Goal: Add an optional native probe host only where it lowers observer overhead
   or unlocks platform diagnostics that the TypeScript control plane should not
   own.
-- Done when: A native probe contract is TDDed, benchmarked against the current
-  TypeScript/Linux proc collector, and integrated as an optional capability with
-  graceful fallback.
+- Done when: The native probe contract can benchmark candidate probes against
+  the current TypeScript collector, prefer native only when required
+  capabilities and metrics are complete and overhead improves, and otherwise
+  fall back gracefully with native probes remaining default-off.
 
 ### B-009 Native Diagnostics And Resource Collectors
 
@@ -168,8 +201,10 @@ true for the product.
   gates while keeping autonomous repair default-off.
 - Done when: One real provider support catalog has accepted conformance and
   smoke attempts, review-backed support evidence, a golden-corpus adapter
-  scorecard, sandbox/source-control/verification proof, and a release-gate
-  report that still blocks autonomous repair by policy.
+  scorecard, sandbox/source-control/verification proof, and `agent release-gate`
+  with `--support-catalog <agent-adapter-support.json>` plus
+  `--scorecard <agent-adapter-scorecard.json>` clears evidence blockers while
+  still blocking autonomous repair by policy.
 
 ### B-011 Agent Interoperability
 
@@ -267,13 +302,14 @@ true for the product.
 
 The next useful implementation sequence is:
 
-1. B-006: promote one planned runtime trace method to active.
-2. B-008: define and benchmark an optional Rust/native probe contract.
-3. B-010: clear one real provider adapter support path without enabling
-   autonomous repair.
-4. B-021: harden the existing Code Mode/Skills runtime semantics before deeper
+1. B-021: harden the existing Code Mode/Skills runtime semantics before deeper
    autonomous or adapter paths grow.
-5. B-013: add the first non-TypeScript runtime adapter fixture.
+2. B-013: add the first non-TypeScript runtime adapter fixture.
+3. B-014: add the first database, queue, or storage fixture with stable local
+   evidence.
+4. B-015: expand passive security and supply-chain checks before adding active
+   opt-in scanners.
+5. B-016: generate adapter and ecosystem support matrix evidence.
 
 ## Completion Rules
 

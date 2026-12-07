@@ -195,6 +195,10 @@ describe("memory harness args", () => {
       "discover",
       "--ui-trace-scenario",
       "scroll",
+      "--ui-trace-scenario",
+      "click",
+      "--ui-trace-scenario",
+      "input",
       "--ui-trace-scenario-budget-ms",
       "1500",
     ])
@@ -202,7 +206,7 @@ describe("memory harness args", () => {
     expect(config.workload).toBe("ui-trace")
     expect(config.ui_trace_control).toBe("electron-cdp")
     expect(config.ui_trace_levels).toEqual(["smoke", "interaction"])
-    expect(config.ui_trace_scenarios).toEqual(["discover", "scroll"])
+    expect(config.ui_trace_scenarios).toEqual(["discover", "scroll", "click", "input"])
     expect(config.ui_trace_scenario_budget_ms).toBe(1500)
   })
 

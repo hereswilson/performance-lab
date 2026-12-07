@@ -113,7 +113,7 @@ const UI_TRACE_CONTROLS = [
   "host-app-harness",
 ]
 const UI_TRACE_LEVELS = ["smoke", "interaction", "hot-path"]
-const UI_TRACE_SCENARIOS = ["discover", "idle", "scroll"]
+const UI_TRACE_SCENARIOS = ["discover", "idle", "scroll", "click", "input"]
 const MEASUREMENT_FIELDS = new Set([
   "workload",
   "mode",

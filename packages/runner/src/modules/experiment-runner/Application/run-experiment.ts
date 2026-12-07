@@ -682,9 +682,9 @@ function deferredCleanupError(failures: RunCleanupFailure[]) {
 
 async function readUiTraceDiagnostics(outputDir: string) {
   const plan = await readOptionalJson<{ status?: string; skipped_reason?: string }>(join(outputDir, "ui-trace-plan.json"))
-  const scenarios = await readOptionalJsonl<Array<{ scenario_id?: string; target_id?: string; status?: string; error?: string }>>(
-    join(outputDir, "ui-scenarios.jsonl"),
-  )
+  const scenarios = await readOptionalJsonl<
+    Array<{ scenario_id?: string; target_id?: string; status?: string; duration_ms?: number; error?: string }>
+  >(join(outputDir, "ui-scenarios.jsonl"))
   if (!plan && scenarios.length === 0) return undefined
   return { ...(plan ? { plan } : {}), scenarios }
 }
@@ -696,8 +696,11 @@ async function readRuntimeTraceDiagnostics(outputDir: string) {
   const spans = await readOptionalJsonl<
     Array<{ span_id?: string; surface?: string; status?: string; duration_ms?: number; error?: string }>
   >(join(outputDir, "runtime-trace-spans.jsonl"))
-  if (!plan && spans.length === 0) return undefined
-  return { ...(plan ? { plan } : {}), spans }
+  const metrics = await readOptionalJsonl<
+    Array<{ time?: string; span_id?: string; surface?: string; name?: string; value?: number; unit?: string }>
+  >(join(outputDir, "runtime-trace-metrics.jsonl"))
+  if (!plan && spans.length === 0 && metrics.length === 0) return undefined
+  return { ...(plan ? { plan } : {}), spans, metrics }
 }
 
 async function readOptionalJson<A>(path: string): Promise<A | undefined> {

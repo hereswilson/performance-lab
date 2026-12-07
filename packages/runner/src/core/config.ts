@@ -49,7 +49,7 @@ export const uiTraceControls = [
   "host-app-harness",
 ] as const
 export const uiTraceLevels = ["smoke", "interaction", "hot-path"] as const
-export const uiTraceScenarios = ["discover", "idle", "scroll"] as const
+export const uiTraceScenarios = ["discover", "idle", "scroll", "click", "input"] as const
 export const defaultTargetEnvAllowlist = [
   "PATH",
   "Path",

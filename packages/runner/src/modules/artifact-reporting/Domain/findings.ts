@@ -7,17 +7,15 @@ import {
   type ResourceSample,
 } from "../../../core/run.ts"
 import { type DiagnosticFinding } from "../../../contracts/run.ts"
+import { uiTraceFindings, type UiTraceDiagnosticInput } from "./ui-trace-findings.ts"
 
 export type { DiagnosticFinding } from "../../../contracts/run.ts"
-
-export type UiTraceDiagnosticInput = {
-  plan?: { status?: string; skipped_reason?: string }
-  scenarios?: Array<{ scenario_id?: string; target_id?: string; status?: string; error?: string }>
-}
+export type { UiTraceDiagnosticInput } from "./ui-trace-findings.ts"
 
 export type RuntimeTraceDiagnosticInput = {
   plan?: { workload?: string; surface?: string; status?: string; skipped_reason?: string }
   spans?: Array<{ span_id?: string; surface?: string; status?: string; duration_ms?: number; error?: string }>
+  metrics?: Array<{ time?: string; span_id?: string; surface?: string; name?: string; value?: number; unit?: string }>
 }
 
 export function diagnoseRun(input: {
@@ -43,45 +41,6 @@ export function diagnoseRun(input: {
   ]
 }
 
-function uiTraceFindings(trace: UiTraceDiagnosticInput | undefined): DiagnosticFinding[] {
-  if (!trace) return []
-  const planFindings =
-    trace.plan?.status === "partial"
-      ? [
-          {
-            id: "ui.trace-incomplete",
-            severity: "warning" as const,
-            title: "UI trace completed with partial evidence",
-            detail: "The UI trace launched but did not collect a complete scenario set.",
-            evidence: {
-              artifact: "ui-trace-plan.json",
-              status: trace.plan.status,
-              skipped_reason: trace.plan.skipped_reason ?? "unknown",
-            },
-            next_action:
-              "Inspect ui-trace-plan.json and ui-trace-events.jsonl; verify the app exposes a local control surface and renderer targets.",
-          },
-        ]
-      : []
-  const failedScenarios = (trace.scenarios ?? []).filter((scenario) => scenario.status === "failed")
-  if (failedScenarios.length === 0) return planFindings
-  return [
-    ...planFindings,
-    {
-      id: "ui.trace-scenario-failed",
-      severity: "warning",
-      title: `UI trace recorded ${failedScenarios.length} failed scenario${failedScenarios.length === 1 ? "" : "s"}`,
-      detail: "One or more UI scenarios failed during local control execution.",
-      evidence: {
-        artifact: "ui-scenarios.jsonl",
-        failed_count: failedScenarios.length,
-        first_scenario_id: failedScenarios[0]?.scenario_id ?? "unknown",
-      },
-      next_action: "Inspect ui-scenarios.jsonl and ui-trace-events.jsonl for the failed scenario error and target ID.",
-    },
-  ]
-}
-
 function runtimeTraceFindings(trace: RuntimeTraceDiagnosticInput | undefined): DiagnosticFinding[] {
   if (!trace) return []
   const planFindings =
@@ -103,9 +62,11 @@ function runtimeTraceFindings(trace: RuntimeTraceDiagnosticInput | undefined): D
         ]
       : []
   const failedSpans = (trace.spans ?? []).filter((span) => span.status === "failed")
-  if (failedSpans.length === 0) return planFindings
+  const eventLoopFindings = runtimeEventLoopDelayFindings(trace)
+  if (failedSpans.length === 0) return [...planFindings, ...eventLoopFindings]
   return [
     ...planFindings,
+    ...eventLoopFindings,
     {
       id: "runtime.trace-span-failed",
       severity: "warning",
@@ -119,6 +80,29 @@ function runtimeTraceFindings(trace: RuntimeTraceDiagnosticInput | undefined): D
       next_action: "Inspect runtime-trace-spans.jsonl and process logs for the failed span.",
     },
   ]
+}
+
+function runtimeEventLoopDelayFindings(trace: RuntimeTraceDiagnosticInput): DiagnosticFinding[] {
+  const thresholdMs = 10
+  return (trace.metrics ?? [])
+    .filter((metric) => metric.name === "event_loop.delay_p95_ms")
+    .filter((metric) => typeof metric.value === "number" && metric.value >= thresholdMs)
+    .map((metric) => ({
+      id: "runtime.event-loop-delay-high",
+      severity: metric.value! >= thresholdMs * 4 ? ("critical" as const) : ("warning" as const),
+      title: `Runtime event loop delay p95 reached ${formatMs(metric.value!)}`,
+      detail: "The active runtime hook observed event-loop delay high enough to block server, CLI, IPC, or agent-loop responsiveness.",
+      evidence: {
+        artifact: "runtime-trace-metrics.jsonl",
+        span_id: metric.span_id ?? "unknown",
+        surface: metric.surface ?? trace.plan?.surface ?? "unknown",
+        workload: trace.plan?.workload ?? "unknown",
+        p95_ms: metric.value!,
+        threshold_ms: thresholdMs,
+      },
+      next_action:
+        "Inspect runtime-trace-metrics.jsonl with runtime-trace-spans.jsonl; use server-cli-runtime or cpu-profile drilldown packs to isolate blocking work.",
+    }))
 }
 
 function traceSpanFindings(measurements: MeasurementEvent[]): DiagnosticFinding[] {

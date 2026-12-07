@@ -114,6 +114,8 @@ function symptomId(finding: DiagnosticFinding) {
   if (finding.id === "resources.close-wait") return "close-wait-sockets-observed"
   if (finding.id === "native.private-dirty-growth") return "native-private-dirty-grew"
   if (finding.id === "native.tool-unavailable") return "native-diagnostic-tool-unavailable"
+  if (finding.id === "runtime.event-loop-delay-high") return "event-loop-delay-blocked"
+  if (finding.id === "ui.trace-scenario-slow") return "ui-scenario-slow"
   if (finding.id.startsWith("data.")) return finding.id.replace(/^data\./, "data-quality-")
   return finding.id
 }
@@ -141,6 +143,18 @@ function successThreshold(finding: DiagnosticFinding) {
     return { metric: "peak_tcp_close_wait", max: 0 }
   }
   if (finding.id === "speed.trace-span-slow") {
+    return {
+      metric: "duration_ms",
+      max: thresholdFromEvidence(finding.evidence?.duration_ms, minimumImprovementRatio(finding)),
+    }
+  }
+  if (finding.id === "runtime.event-loop-delay-high") {
+    return {
+      metric: "p95_ms",
+      max: thresholdFromEvidence(finding.evidence?.p95_ms, minimumImprovementRatio(finding)),
+    }
+  }
+  if (finding.id === "ui.trace-scenario-slow") {
     return {
       metric: "duration_ms",
       max: thresholdFromEvidence(finding.evidence?.duration_ms, minimumImprovementRatio(finding)),

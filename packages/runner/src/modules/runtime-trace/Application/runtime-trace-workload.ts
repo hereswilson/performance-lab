@@ -1,4 +1,5 @@
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises"
+import { monitorEventLoopDelay, performance as nodePerformance } from "node:perf_hooks"
 import { join } from "node:path"
 import { resolveTargetEnv } from "../../../core/target-env.ts"
 import { type Workload, type WorkloadContext } from "../../../core/ports.ts"
@@ -23,6 +24,13 @@ type RuntimeTraceTarget = {
   command: string
   args: string[]
   cwd: string
+}
+
+type EventLoopDelayProbe = {
+  span_id: string
+  started_at: number
+  histogram: ReturnType<typeof monitorEventLoopDelay>
+  utilization_start?: ReturnType<typeof nodePerformance.eventLoopUtilization>
 }
 
 export function createRuntimeTraceWorkload(input: CreateRuntimeTraceWorkloadInput): Workload {
@@ -122,6 +130,9 @@ async function runLongRunningTrace(
   const metrics: RuntimeTraceMetricArtifact[] = []
   const spans: RuntimeTraceSpanArtifact[] = []
   const targetEnv = targetEnvFor(ctx)
+  const eventLoopProbe = input.surface === "server" ? startEventLoopDelayProbe(input) : undefined
+  let eventLoopProbeStopped = false
+  if (eventLoopProbe) events.push(event(input.surface, "runtime-trace.event-loop-delay.started", { span_id: eventLoopProbe.span_id }))
   const startSpan = await measuredSpan(ctx, input, "start", () =>
     Promise.resolve(
       ctx.process_runner.start(target.command, target.args, {
@@ -170,9 +181,17 @@ async function runLongRunningTrace(
     spans.push((await measuredSpan(ctx, input, "soak", () => sleep(soakMs))).span)
     await ctx.sample(`${input.name}.soak.complete`)
     events.push(event(input.surface, "runtime-trace.sample", { phase: `${input.name}.soak.complete` }))
+    if (eventLoopProbe) {
+      const result = stopEventLoopDelayProbe(input, eventLoopProbe)
+      eventLoopProbeStopped = true
+      spans.push(result.span)
+      metrics.push(...result.metrics)
+      events.push(...result.events)
+    }
   } catch (error) {
     primaryError = error
   } finally {
+    if (eventLoopProbe && !eventLoopProbeStopped) eventLoopProbe.histogram.disable()
     cleanupError = await cleanupRuntimeTarget({
       workload_name: input.name,
       pid: app.pid,
@@ -184,6 +203,57 @@ async function runLongRunningTrace(
   if (primaryError !== undefined) throw primaryError
   if (cleanupError) throw cleanupError
   return completedArtifacts(input, startedAt, target, spans, events, metrics, drilldown)
+}
+
+function startEventLoopDelayProbe(input: CreateRuntimeTraceWorkloadInput): EventLoopDelayProbe | undefined {
+  try {
+    const histogram = monitorEventLoopDelay({ resolution: 1 })
+    histogram.enable()
+    return {
+      span_id: `${input.name}.event-loop-delay`,
+      started_at: performance.now(),
+      histogram,
+      utilization_start: nodePerformance.eventLoopUtilization(),
+    }
+  } catch {
+    return undefined
+  }
+}
+
+function stopEventLoopDelayProbe(input: CreateRuntimeTraceWorkloadInput, probe: EventLoopDelayProbe) {
+  const time = new Date().toISOString()
+  probe.histogram.disable()
+  const utilization = nodePerformance.eventLoopUtilization(probe.utilization_start).utilization
+  const values = {
+    min_ms: nanosecondsToMilliseconds(probe.histogram.min),
+    mean_ms: nanosecondsToMilliseconds(probe.histogram.mean),
+    max_ms: nanosecondsToMilliseconds(probe.histogram.max),
+    p50_ms: nanosecondsToMilliseconds(probe.histogram.percentile(50)),
+    p95_ms: nanosecondsToMilliseconds(probe.histogram.percentile(95)),
+    p99_ms: nanosecondsToMilliseconds(probe.histogram.percentile(99)),
+    utilization: finiteNumber(utilization),
+  }
+  const span = {
+    time,
+    span_id: probe.span_id,
+    surface: input.surface,
+    name: "event-loop-delay",
+    status: "passed" as const,
+    duration_ms: performance.now() - probe.started_at,
+  }
+  return {
+    span,
+    metrics: [
+      metric(input.surface, "event_loop.delay_min_ms", values.min_ms, { span_id: probe.span_id, unit: "ms" }),
+      metric(input.surface, "event_loop.delay_mean_ms", values.mean_ms, { span_id: probe.span_id, unit: "ms" }),
+      metric(input.surface, "event_loop.delay_max_ms", values.max_ms, { span_id: probe.span_id, unit: "ms" }),
+      metric(input.surface, "event_loop.delay_p50_ms", values.p50_ms, { span_id: probe.span_id, unit: "ms" }),
+      metric(input.surface, "event_loop.delay_p95_ms", values.p95_ms, { span_id: probe.span_id, unit: "ms" }),
+      metric(input.surface, "event_loop.delay_p99_ms", values.p99_ms, { span_id: probe.span_id, unit: "ms" }),
+      metric(input.surface, "event_loop.utilization", values.utilization, { span_id: probe.span_id }),
+    ],
+    events: [event(input.surface, "runtime-trace.event-loop-delay.finished", { span_id: probe.span_id, ...values })],
+  }
 }
 
 async function runArtifactTrace(
@@ -485,6 +555,14 @@ function byteLength(value: string) {
 
 function lineCount(value: string) {
   return value.length === 0 ? 0 : value.split(/\r?\n/).filter((line) => line.length > 0).length
+}
+
+function nanosecondsToMilliseconds(value: number) {
+  return finiteNumber(value) / 1_000_000
+}
+
+function finiteNumber(value: number) {
+  return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 function sleep(ms: number) {

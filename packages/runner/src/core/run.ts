@@ -107,6 +107,8 @@ export type SnapshotEvent = {
   error?: string
 }
 
+export type NativeDiagnosticArtifactStatus = "available" | "partial" | "unavailable" | "failed"
+
 export type NativeDiagnosticArtifact = {
   tool: string
   kind: string
@@ -114,6 +116,13 @@ export type NativeDiagnosticArtifact = {
   path?: string
   acquired?: boolean
   available?: boolean
+  status?: NativeDiagnosticArtifactStatus
+  platform?: string
+  collectors?: string[]
+  resource_counters?: string[]
+  share_policy?: "review-before-sharing" | "do-not-share-by-default"
+  file_share_policy?: "review-before-sharing" | "do-not-share-by-default"
+  cleanup_scope?: "run-scoped"
   error?: string
 }
 
